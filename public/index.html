@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GeoAlert — Precision Geofence</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#FF4757">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+
+  :root{
+    --bg:#0B1220;
+    --surface:#121B2E;
+    --surface-alt:#17233A;
+    --border:#2A3752;
+    --text:#E7ECF3;
+    --text-dim:#93A1BE;
+    --emergency:#FF4757;
+    --warning:#FFB020;
+    --safe:#35D07F;
+    --info:#4C8DFF;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:'Inter',sans-serif; display:flex; justify-content:center; min-height:100vh;
+  }
+  h1,h2,h3{font-family:'Space Grotesk',sans-serif;}
+
+  #shell{
+    width:100%; max-width:420px; min-height:100vh; background:var(--bg);
+    display:flex; flex-direction:column; position:relative;
+    border-left:1px solid var(--border); border-right:1px solid var(--border);
+  }
+  @media (min-width:480px){
+    body{padding:24px 0;}
+    #shell{min-height:calc(100vh - 48px); border-radius:28px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6);}
+  }
+
+  .screen{flex:1; display:none; flex-direction:column; padding:24px 20px; overflow-y:auto;}
+  .screen.active{display:flex;}
+
+  .topbar{display:flex; align-items:center; justify-content:space-between; padding:6px 0 18px 0;}
+  .wordmark{font-weight:800; letter-spacing:2px; font-size:14px;}
+  .icon-btn{width:36px; height:36px; border-radius:10px; background:var(--surface-alt); border:1px solid var(--border); color:var(--text-dim); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:15px;}
+  .icon-btn:hover{color:var(--text); border-color:#3a4a6b;}
+
+  .card{background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:20px; margin-bottom:16px;}
+  .field{margin-bottom:14px; position:relative;}
+  label{display:block; font-size:12px; color:var(--text-dim); margin-bottom:6px; font-weight:600; text-transform:uppercase;}
+  input{width:100%; background:var(--surface-alt); border:1px solid var(--border); color:#fff; border-radius:12px; padding:12px 14px; font-size:14px; outline:none;}
+  input:focus{border-color:var(--info);}
+
+  .password-wrap{position:relative; width:100%; display:flex; align-items:center;}
+  .password-wrap input{padding-right:42px;}
+  .eye-btn{
+    position:absolute; right:10px; top:50%; transform:translateY(-50%);
+    background:none; border:none; color:var(--text-dim); cursor:pointer;
+    font-size:16px; padding:4px 6px; display:flex; align-items:center; justify-content:center;
+  }
+  .eye-btn:hover{color:var(--text);}
+
+  .btn{width:100%; padding:15px; border-radius:14px; border:none; cursor:pointer; font-weight:700; font-size:14.5px; font-family:inherit; transition:opacity .15s;}
+  .btn-primary{background:var(--emergency); color:#fff;}
+  .btn-info{background:var(--info); color:#fff;}
+  .btn-safe{background:var(--safe); color:#0B1220; font-size:16px; font-weight:800;}
+  .link-btn{background:none; border:none; color:var(--info); font-weight:700; cursor:pointer; font-size:13px; padding:0;}
+
+  .role-card{display:flex; align-items:center; gap:14px; background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:18px; cursor:pointer; margin-bottom:16px;}
+  .role-card:hover{border-color:#3a4a6b;}
+
+  .shield-3d{width:56px; height:56px; animation:spin 3.6s linear infinite; margin:0 auto 12px;}
+  @keyframes spin{from{transform:rotateY(0deg);} to{transform:rotateY(360deg);}}
+
+  /* Siren Alert */
+  .alert-box{
+    background:rgba(255,71,87,.2); border:2.5px solid var(--emergency);
+    border-radius:20px; padding:24px 20px; flex:1; display:flex; flex-direction:column;
+    animation:sirenPulse 0.8s infinite alternate;
+  }
+  @keyframes sirenPulse{
+    from{box-shadow:0 0 10px rgba(255,71,87,0.3);}
+    to{box-shadow:0 0 35px rgba(255,71,87,0.9);}
+  }
+  .siren-icon{font-size:54px; text-align:center; animation:bounce 0.4s infinite alternate;}
+  @keyframes bounce{from{transform:scale(1);} to{transform:scale(1.22);}}
+
+  .distance-badge{
+    background:var(--emergency); color:#fff; font-weight:800; padding:10px 22px;
+    border-radius:999px; width:fit-content; margin:10px auto 16px; font-size:17px;
+    box-shadow:0 4px 15px rgba(255,71,87,.5); letter-spacing:0.5px;
+  }
+
+  .status-tag{position:absolute; top:14px; right:14px; font-size:9.5px; font-weight:800; color:var(--safe); border:1px solid var(--safe); padding:4px 8px; border-radius:999px;}
+  .gps-badge{display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:var(--safe); background:rgba(53,208,127,.12); border:1px solid var(--safe); padding:4px 10px; border-radius:999px;}
+  
+  /* Live Radar Meter Display */
+  .radar-box{
+    background:rgba(76,141,255,.1); border:1px solid var(--info);
+    border-radius:14px; padding:12px; margin-top:14px; text-align:center;
+  }
+  .radar-dist{font-size:20px; font-weight:800; color:#fff; font-family:'Space Grotesk',sans-serif; margin-top:4px;}
+
+  /* Radius selector pills */
+  .radius-selector{display:flex; gap:6px; margin:10px 0 14px;}
+  .radius-btn{
+    flex:1; padding:7px 0; border-radius:8px; font-size:12px; font-weight:700;
+    border:1px solid var(--border); background:var(--surface-alt); color:var(--text-dim); cursor:pointer;
+  }
+  .radius-btn.active{background:var(--emergency); color:#fff; border-color:var(--emergency);}
+
+  #toast{position:absolute; left:20px; right:20px; bottom:20px; background:#1e293b; color:#fff; padding:12px; border-radius:10px; font-size:13px; text-align:center; opacity:0; transition:opacity .2s; z-index:99;}
+  #toast.show{opacity:1;}
+</style>
+</head>
+<body>
+
+<div id="shell">
+  <div class="status-tag" id="conn-status">CONNECTED</div>
+
+  <!-- 1. SPLASH -->
+  <div class="screen active" id="screen-splash" style="align-items:center; justify-content:center; text-align:center;">
+    <div style="font-size:48px; margin-bottom:12px;">🚑</div>
+    <h2>GEOALERT</h2>
+    <p style="color:var(--text-dim); font-size:13px;">Real-Time GPS Emergency Corridors</p>
+  </div>
+
+  <!-- 2. LOGIN -->
+  <div class="screen" id="screen-login">
+    <div class="topbar"><span></span><span class="wordmark">GEOALERT</span><span></span></div>
+    <h2 style="margin-top:10px;">Welcome Back</h2>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Sign in to activate real-time tracking.</p>
+
+    <div class="field">
+      <label>Email Address</label>
+      <input type="email" id="login-email" placeholder="you@example.com" value="driver@geoalert.com">
+    </div>
+    
+    <div class="field">
+      <label>Password</label>
+      <div class="password-wrap">
+        <input type="password" id="login-password" placeholder="••••••••" value="password123">
+        <button type="button" class="eye-btn" onclick="togglePasswordVisibility('login-password', this)" title="Show password">👁</button>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" onclick="handleLogin()" style="margin-top:6px;">SIGN IN</button>
+
+    <div style="text-align:center; margin-top:22px; font-size:13.5px; color:var(--text-dim);">
+      New to GeoAlert? <button class="link-btn" onclick="goTo('screen-register')">Create Account (Sign Up)</button>
+    </div>
+
+    <div style="margin-top:24px; padding:12px; background:var(--surface); border-radius:12px; font-size:11.5px; color:var(--text-dim); text-align:center;">
+      Quick Logins: <b>driver@geoalert.com</b> or <b>public@geoalert.com</b> (pass: <b>password123</b>)
+    </div>
+  </div>
+
+  <!-- 3. SIGN UP -->
+  <div class="screen" id="screen-register">
+    <div class="topbar">
+      <button class="icon-btn" onclick="goTo('screen-login')" title="Back to Login">←</button>
+      <span class="wordmark">CREATE ACCOUNT</span>
+      <span></span>
+    </div>
+    <h2 style="margin:6px 0 4px;">Join GeoAlert</h2>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:20px;">Sign up to receive emergency alerts.</p>
+
+    <div class="card" style="padding:16px;">
+      <div class="field"><label>Full Name</label><input type="text" id="reg-name" placeholder="John Doe"></div>
+      <div class="field"><label>Email Address</label><input type="email" id="reg-email" placeholder="john@example.com"></div>
+      <div class="field"><label>Phone Number</label><input type="tel" id="reg-phone" placeholder="10-digit number"></div>
+      
+      <div class="field">
+        <label>Password</label>
+        <div class="password-wrap">
+          <input type="password" id="reg-pass" placeholder="At least 6 characters">
+          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-pass', this)" title="Show password">👁</button>
+        </div>
+      </div>
+      
+      <div class="field" style="margin-bottom:0;">
+        <label>Confirm Password</label>
+        <div class="password-wrap">
+          <input type="password" id="reg-confirm" placeholder="••••••••">
+          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-confirm', this)" title="Show password">👁</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" onclick="handleRegister()">SIGN UP</button>
+    <div style="text-align:center; margin-top:18px; font-size:13px; color:var(--text-dim);">
+      Already have an account? <button class="link-btn" onclick="goTo('screen-login')">Sign In</button>
+    </div>
+  </div>
+
+  <!-- 4. ROLE SELECTION -->
+  <div class="screen" id="screen-role">
+    <div class="topbar">
+      <button class="icon-btn" onclick="goTo('screen-login')" title="Back to Login">←</button>
+      <span class="wordmark">SELECT ROLE</span>
+      <button class="icon-btn" onclick="logout()" title="Log Out">🚪</button>
+    </div>
+
+    <h2 style="margin:4px 0 4px;">Choose Mode</h2>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Satellite GPS hardware active.</p>
+
+    <div class="role-card" onclick="handleAmbulanceRoleClick()">
+      <div style="font-size:32px;">🚑</div>
+      <div>
+        <b>Ambulance Driver</b>
+        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Broadcast live GPS location during emergency runs</div>
+      </div>
+    </div>
+
+    <div class="role-card" onclick="selectRole('public')">
+      <div style="font-size:32px;">📍</div>
+      <div>
+        <b>Public User / Civilian</b>
+        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Receive live distance meter radar & instant siren alerts</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. DRIVER PROFILE -->
+  <div class="screen" id="screen-driver-profile">
+    <div class="topbar">
+      <button class="icon-btn" onclick="goTo('screen-role')" title="Back to Roles">←</button>
+      <span class="wordmark">DRIVER PROFILE</span>
+      <span></span>
+    </div>
+    <h2 style="margin:0 0 4px;">Ambulance Details</h2>
+    <p style="color:var(--text-dim); font-size:12.5px; margin:0 0 18px;">Saved automatically on this device.</p>
+
+    <div class="card" style="padding:16px;">
+      <div class="field"><label>Driver Full Name</label><input type="text" id="drv-name" placeholder="Ramesh Reddy"></div>
+      <div class="field"><label>Mobile Number</label><input type="tel" id="drv-phone" placeholder="9876543210"></div>
+      <div class="field"><label>Driver's License Number</label><input type="text" id="drv-license" placeholder="DL-0420110012345"></div>
+      <div class="field"><label>Ambulance / Vehicle ID</label><input type="text" id="drv-amb-num" placeholder="AMB-107 / TS 09 UA 1234"></div>
+      <div class="field" style="margin-bottom:0;"><label>Affiliated Hospital Name</label><input type="text" id="drv-hospital" placeholder="Govt. General Hospital"></div>
+    </div>
+
+    <button class="btn btn-primary" onclick="saveDriverProfileAndProceed()" style="margin-top:10px;">💾 SAVE & PROCEED TO DASHBOARD</button>
+  </div>
+
+  <!-- 6. AMBULANCE DRIVER DASHBOARD -->
+  <div class="screen" id="screen-ambulance">
+    <div class="topbar">
+      <span class="wordmark">AMBULANCE DASHBOARD</span>
+      <div style="display:flex; gap:8px;">
+        <button class="icon-btn" onclick="openDriverProfileEdit()" title="Edit Profile">👤</button>
+        <button class="icon-btn" onclick="exitAmbulanceToRole()" title="Back to Roles">✕</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div>
+          <b style="font-size:16px;" id="dash-amb-number">AMB-107</b>
+          <div style="font-size:12px; color:var(--text-dim);" id="dash-driver-name">Driver: Ramesh Reddy</div>
+        </div>
+        <span id="driver-gps-pill" style="font-size:12px; font-weight:700; color:var(--text-dim);">○ LOCATION OFF</span>
+      </div>
+      <hr style="border:none; border-top:1px solid var(--border); margin:10px 0;">
+      <div style="font-size:13px; margin-bottom:6px;">Destination: <b id="dash-hospital-name">Govt. General Hospital</b></div>
+      <div style="font-size:13px; margin-bottom:6px;">License: <span id="dash-license">DL-0420110012345</span></div>
+      <div style="font-size:13px; margin-bottom:6px;">Hardware GPS: <span class="gps-badge" id="driver-gps-badge">🛰 Acquiring...</span></div>
+      <div style="font-size:13px; margin-bottom:6px;">Live Coordinates: <b id="driver-latlng">Locating...</b></div>
+      <div style="font-size:13px;">Trip Status: <b id="driver-status" style="color:var(--text-dim);">STANDBY</b></div>
+    </div>
+
+    <!-- Alert Radius Selector -->
+    <div class="card" style="padding:14px;">
+      <div style="font-size:12px; font-weight:700; color:var(--text-dim); text-transform:uppercase;">Emergency Alert Radius</div>
+      <div class="radius-selector">
+        <button type="button" class="radius-btn active" onclick="setRadius(20, this)">20m</button>
+        <button type="button" class="radius-btn" onclick="setRadius(50, this)">50m</button>
+        <button type="button" class="radius-btn" onclick="setRadius(100, this)">100m</button>
+        <button type="button" class="radius-btn" onclick="setRadius(1000, this)">1km</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--text-dim);" id="radius-desc">Alerts trigger when citizen is within 20 meters.</div>
+    </div>
+
+    <div style="flex:1;"></div>
+    <button class="btn btn-primary" id="btn-amb-toggle" onclick="toggleTrip()">🚨 START EMERGENCY JOURNEY</button>
+  </div>
+
+  <!-- 7. CITIZEN MONITOR -->
+  <div class="screen" id="screen-public">
+    <div class="topbar">
+      <span class="wordmark">CITIZEN MONITOR</span>
+      <button class="icon-btn" onclick="exitPublicToRole()" title="Back to Roles">✕</button>
+    </div>
+
+    <!-- IDLE STATE -->
+    <div id="public-idle" style="flex:1; display:flex; flex-direction:column; justify-content:center; text-align:center;">
+      <div class="card">
+        <div class="shield-3d">
+          <svg viewBox="0 0 64 64"><path d="M32 4 L54 12 V30 C54 44 44 54 32 60 C20 54 10 44 10 30 V12 Z" fill="#35D07F"/><path d="M20 30 L28 38 L45 20" fill="none" stroke="#0B1220" stroke-width="4.5" stroke-linecap="round"/></svg>
+        </div>
+        <h3 id="idle-title" style="margin:6px 0;">Corridor Clear</h3>
+        <p id="idle-sub" style="color:var(--text-dim); font-size:13px;">GPS radar active. Siren triggers instantly when an ambulance approaches.</p>
+        
+        <div style="margin-top:10px;"><span class="gps-badge" id="citizen-gps-badge">🛰 Acquiring GPS...</span></div>
+
+        <!-- Live Distance Radar Box -->
+        <div class="radar-box" id="radar-box">
+          <div style="font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase;">Live Distance to Ambulance</div>
+          <div class="radar-dist" id="radar-distance-text">Waiting for emergency start...</div>
+          <div style="font-size:11px; color:var(--info); margin-top:2px;" id="radar-hint">Threshold: 20m</div>
+        </div>
+
+        <p style="font-size:11px; color:var(--text-dim); margin-top:8px;" id="citizen-coords-text">Reading satellites...</p>
+      </div>
+    </div>
+
+    <!-- ACTIVE ALERT STATE -->
+    <div id="public-alert" style="display:none; flex:1; flex-direction:column;">
+      <div class="alert-box">
+        <div class="siren-icon">📢</div>
+        <h2 style="color:var(--emergency); text-align:center; margin:10px 0 4px; font-size:22px;">AMBULANCE APPROACHING!</h2>
+        <div class="distance-badge" id="alert-distance-badge">3 METERS AWAY</div>
+        
+        <p style="text-align:center; font-size:14px; margin:0 0 14px;">
+          Ambulance <b id="alert-amb-id">AMB-107</b> is right beside you en route to <b id="alert-hospital-id">Govt. General Hospital</b>. Give way immediately!
+        </p>
+
+        <div class="card" style="background:#17233A; margin-bottom:auto;">
+          <div style="font-size:14px; padding:4px 0;">🚨 <b>PULL OVER IMMEDIATELY</b> to the side</div>
+          <div style="font-size:14px; padding:4px 0;">🚨 <b>CLEAR THE IMMEDIATE CORRIDOR</b></div>
+        </div>
+
+        <button class="btn btn-safe" onclick="handleDone()">✅ DONE (I HAVE GIVEN WAY)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+  let currentUser = null;
+  let currentRole = null;
+  let ws = null;
+  let isTripActive = false;
+  let isAcknowledgedForTrip = false;
+  let selectedRadius = 20; // 20m Default
+
+  let myRealLocation = { lat: null, lng: null };
+  let gpsWatchId = null;
+
+  let savedDriverProfile = {
+    name: 'Ramesh Reddy',
+    phone: '9876543210',
+    license: 'DL-0420110012345',
+    ambulanceNumber: 'AMB-107',
+    hospitalName: 'Govt. General Hospital'
+  };
+
+  // Password Visibility Toggle
+  function togglePasswordVisibility(inputId, btn) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    if (input.type === 'password') {
+      input.type = 'text';
+      btn.textContent = '🙈';
+    } else {
+      input.type = 'password';
+      btn.textContent = '👁';
+    }
+  }
+
+  // Audio Siren
+  let audioCtx = null;
+  let sirenOsc = null;
+  let sirenInterval = null;
+
+  function unlockMobileAudio() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch(e) {}
+  }
+
+  function startAmbulanceSiren() {
+    unlockMobileAudio();
+    if (sirenOsc) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.setValueAtTime(0.35, audioCtx.currentTime);
+      gainNode.connect(audioCtx.destination);
+
+      sirenOsc = audioCtx.createOscillator();
+      sirenOsc.type = 'sawtooth';
+      sirenOsc.frequency.setValueAtTime(960, audioCtx.currentTime);
+      sirenOsc.connect(gainNode);
+      sirenOsc.start();
+
+      let toggle = false;
+      sirenInterval = setInterval(() => {
+        if (!sirenOsc || !audioCtx) return;
+        toggle = !toggle;
+        sirenOsc.frequency.setTargetAtTime(toggle ? 960 : 770, audioCtx.currentTime, 0.08);
+      }, 450);
+
+      if ('vibrate' in navigator) navigator.vibrate([800, 200, 800, 200, 800]);
+    } catch(e) { console.log('Audio blocked:', e); }
+  }
+
+  function stopAmbulanceSiren() {
+    if (sirenInterval) { clearInterval(sirenInterval); sirenInterval = null; }
+    if (sirenOsc) { try { sirenOsc.stop(); sirenOsc.disconnect(); } catch(e){} sirenOsc = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch(e){} audioCtx = null; }
+    if ('vibrate' in navigator) navigator.vibrate(0);
+  }
+
+  function goTo(id){
+    unlockMobileAudio();
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    const target = document.getElementById(id);
+    if (target) target.classList.add('active');
+  }
+
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  function setRadius(r, btn) {
+    selectedRadius = r;
+    document.querySelectorAll('.radius-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const desc = document.getElementById('radius-desc');
+    if (desc) desc.textContent = `Alerts trigger when citizen is within ${r >= 1000 ? (r/1000) + 'km' : r + ' meters'}.`;
+    showToast(`Detection radius set to ${r >= 1000 ? (r/1000) + 'km' : r + 'm'}`);
+  }
+
+  // ----------------------------------------------------
+  // GPS TRACKING: IMMEDIATE LOCK & FALLBACK PROTECTION
+  // ----------------------------------------------------
+  function startHardwareGPSTracking() {
+    if (!('geolocation' in navigator)) {
+      showToast('GPS not supported on this device');
+      return;
+    }
+
+    const options = { enableHighAccuracy: true, maximumAge: 500, timeout: 8000 };
+
+    const updateCoords = (pos) => {
+      myRealLocation.lat = pos.coords.latitude;
+      myRealLocation.lng = pos.coords.longitude;
+      const acc = Math.round(pos.coords.accuracy);
+
+      const dBadge = document.getElementById('driver-gps-badge');
+      if (dBadge) dBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
+
+      const cBadge = document.getElementById('citizen-gps-badge');
+      if (cBadge) cBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
+
+      const cTxt = document.getElementById('citizen-coords-text');
+      if (cTxt) cTxt.textContent = `Live: ${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)}`;
+
+      if (currentRole === 'ambulance' && !isTripActive) {
+        const latlng = document.getElementById('driver-latlng');
+        if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)}`;
+      }
+
+      // Stream to server
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'LOCATION_UPDATE',
+          lat: myRealLocation.lat,
+          lng: myRealLocation.lng
+        }));
+      }
+    };
+
+    // 1. Immediate position lock
+    navigator.geolocation.getCurrentPosition(updateCoords, (e) => console.warn(e), options);
+
+    // 2. Continuous watch
+    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = navigator.geolocation.watchPosition(updateCoords, (e) => console.warn(e), options);
+  }
+
+  // Auth
+  async function handleLogin(){
+    unlockMobileAudio();
+    const email = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+
+      currentUser = data.user;
+      loadSavedDriverProfile();
+      startHardwareGPSTracking();
+      goTo('screen-role');
+    } catch(err){ showToast(err.message); }
+  }
+
+  async function handleRegister(){
+    unlockMobileAudio();
+    const name = document.getElementById('reg-name').value.trim();
+    const email = document.getElementById('reg-email').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+    const password = document.getElementById('reg-pass').value;
+    const confirm = document.getElementById('reg-confirm').value;
+
+    if (!name || !email || !password) return showToast('Please enter name, email, and password.');
+    if (password !== confirm) return showToast('Passwords do not match.');
+
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, phone, password })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+
+      currentUser = data.user;
+      startHardwareGPSTracking();
+      showToast('Account created successfully!');
+      goTo('screen-role');
+    } catch(err) { showToast(err.message); }
+  }
+
+  function logout(){
+    stopAmbulanceSiren();
+    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+    isTripActive = false;
+    currentUser = null;
+    currentRole = null;
+    showToast('Logged out successfully.');
+    goTo('screen-login');
+  }
+
+  function exitAmbulanceToRole(){
+    if (isTripActive) endTrip();
+    goTo('screen-role');
+  }
+
+  function exitPublicToRole(){
+    stopAmbulanceSiren();
+    goTo('screen-role');
+  }
+
+  // Driver Profile
+  function loadSavedDriverProfile(){
+    const saved = localStorage.getItem('geoalert_driver_profile');
+    if (saved) {
+      try { savedDriverProfile = JSON.parse(saved); } catch (e) {}
+    }
+  }
+
+  function updateDriverDashboardUI() {
+    const amb = document.getElementById('dash-amb-number');
+    if (amb) amb.textContent = savedDriverProfile.ambulanceNumber || 'AMB-107';
+
+    const drv = document.getElementById('dash-driver-name');
+    if (drv) drv.textContent = `Driver: ${savedDriverProfile.name || 'Ramesh Reddy'}`;
+
+    const hosp = document.getElementById('dash-hospital-name');
+    if (hosp) hosp.textContent = savedDriverProfile.hospitalName || 'Govt. General Hospital';
+
+    const lic = document.getElementById('dash-license');
+    if (lic) lic.textContent = savedDriverProfile.license || 'Not Provided';
+  }
+
+  function handleAmbulanceRoleClick(){
+    loadSavedDriverProfile();
+    const nameInput = document.getElementById('drv-name');
+    const phoneInput = document.getElementById('drv-phone');
+    const licenseInput = document.getElementById('drv-license');
+    const ambInput = document.getElementById('drv-amb-num');
+    const hospInput = document.getElementById('drv-hospital');
+
+    if (nameInput) nameInput.value = savedDriverProfile.name || '';
+    if (phoneInput) phoneInput.value = savedDriverProfile.phone || '';
+    if (licenseInput) licenseInput.value = savedDriverProfile.license || '';
+    if (ambInput) ambInput.value = savedDriverProfile.ambulanceNumber || '';
+    if (hospInput) hospInput.value = savedDriverProfile.hospitalName || '';
+
+    goTo('screen-driver-profile');
+  }
+
+  function openDriverProfileEdit(){
+    goTo('screen-driver-profile');
+  }
+
+  function saveDriverProfileAndProceed(){
+    try {
+      const name = (document.getElementById('drv-name')?.value || '').trim();
+      const phone = (document.getElementById('drv-phone')?.value || '').trim();
+      const license = (document.getElementById('drv-license')?.value || '').trim();
+      const ambulanceNumber = (document.getElementById('drv-amb-num')?.value || '').trim();
+      const hospitalName = (document.getElementById('drv-hospital')?.value || '').trim();
+
+      if (!name || !ambulanceNumber || !hospitalName) {
+        showToast('Please fill Name, Ambulance Number, and Hospital.');
+        return;
+      }
+
+      savedDriverProfile = { name, phone, license, ambulanceNumber, hospitalName };
+      try { localStorage.setItem('geoalert_driver_profile', JSON.stringify(savedDriverProfile)); } catch (e) {}
+
+      fetch('/api/driver/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser?.id, ...savedDriverProfile })
+      }).catch(e => console.log(e));
+
+      updateDriverDashboardUI();
+      selectRole('ambulance');
+    } catch (err) {
+      selectRole('ambulance');
+    }
+  }
+
+  // WebSocket Live Radar
+  function connectWebSocket(){
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${window.location.host}`);
+
+    ws.onopen = () => {
+      const conn = document.getElementById('conn-status');
+      if (conn) conn.textContent = 'CONNECTED';
+      if (currentUser && currentRole) registerClientRole();
+    };
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+
+      if (data.type === 'AMBULANCE_TRIP_STOPPED') {
+        stopAmbulanceSiren();
+        isAcknowledgedForTrip = false;
+        if (currentRole === 'public') {
+          document.getElementById('public-alert').style.display = 'none';
+          document.getElementById('public-idle').style.display = 'flex';
+          const rText = document.getElementById('radar-distance-text');
+          if (rText) rText.textContent = 'Waiting for emergency start...';
+          document.getElementById('idle-title').textContent = 'Corridor Clear';
+          document.getElementById('idle-sub').textContent = 'Ambulance trip ended. All corridors clear.';
+          showToast('Ambulance emergency trip ended.');
+        }
+      }
+
+      // LIVE RADAR: Citizen can SEE the live distance updating continuously!
+      if (data.type === 'LIVE_RADAR_UPDATE') {
+        if (currentRole === 'public') {
+          const rText = document.getElementById('radar-distance-text');
+          const rHint = document.getElementById('radar-hint');
+          if (rText) rText.textContent = `${data.meters} Meters Away`;
+          if (rHint) rHint.textContent = `Alert triggers at ≤ ${data.threshold}m (Current: ${data.meters}m)`;
+        }
+      }
+
+      // INSTANT ALARM TRIGGER
+      if (data.type === 'GEOFENCE_ALERT_TRIGGER') {
+        if (currentRole === 'public' && !isAcknowledgedForTrip) {
+          startAmbulanceSiren();
+          document.getElementById('public-idle').style.display = 'none';
+          document.getElementById('public-alert').style.display = 'flex';
+          document.getElementById('alert-distance-badge').textContent = `${data.meters} METERS AWAY`;
+          document.getElementById('alert-amb-id').textContent = data.ambulanceId || 'AMB-107';
+          document.getElementById('alert-hospital-id').textContent = data.destination || 'Govt. General Hospital';
+        }
+      }
+
+      if (data.type === 'AMBULANCE_OUT_OF_RANGE') {
+        stopAmbulanceSiren();
+        isAcknowledgedForTrip = false;
+        if (currentRole === 'public') {
+          document.getElementById('public-alert').style.display = 'none';
+          document.getElementById('public-idle').style.display = 'flex';
+          document.getElementById('idle-title').textContent = 'Corridor Clear';
+          document.getElementById('idle-sub').textContent = `Ambulance moved outside alert radius (${data.meters}m away).`;
+        }
+      }
+    };
+
+    ws.onclose = () => setTimeout(connectWebSocket, 2000);
+  }
+
+  function registerClientRole(){
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      type: 'REGISTER_CLIENT',
+      role: currentRole,
+      userId: currentUser?.id,
+      lat: myRealLocation.lat,
+      lng: myRealLocation.lng
+    }));
+  }
+
+  function selectRole(role){
+    currentRole = role;
+    startHardwareGPSTracking();
+    registerClientRole();
+    if (role === 'ambulance') {
+      updateDriverDashboardUI();
+      goTo('screen-ambulance');
+    } else {
+      goTo('screen-public');
+    }
+  }
+
+  // Driver Trip Start & End
+  function toggleTrip(){
+    if (!isTripActive) startTrip();
+    else endTrip();
+  }
+
+  function startTrip(){
+    // Ensure GPS coordinates are locked
+    if (myRealLocation.lat == null) {
+      showToast('Acquiring satellite GPS fix... please wait 1 second.');
+      navigator.geolocation.getCurrentPosition((pos) => {
+        myRealLocation.lat = pos.coords.latitude;
+        myRealLocation.lng = pos.coords.longitude;
+        startTrip();
+      }, (e) => showToast('Please enable GPS Location permission!'));
+      return;
+    }
+
+    isTripActive = true;
+    const btn = document.getElementById('btn-amb-toggle');
+    const status = document.getElementById('driver-status');
+    const gpsPill = document.getElementById('driver-gps-pill');
+    const latlng = document.getElementById('driver-latlng');
+
+    if (btn) { btn.textContent = '🛑 END EMERGENCY TRIP'; btn.style.background = 'var(--info)'; }
+    if (status) { status.textContent = '🔴 EMERGENCY ACTIVE'; status.style.color = 'var(--emergency)'; }
+    if (gpsPill) gpsPill.innerHTML = '<span style="color:var(--safe);">● GPS BROADCASTING</span>';
+    if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)} (Live)`;
+
+    const tripData = {
+      ambulanceId: savedDriverProfile.ambulanceNumber,
+      destination: savedDriverProfile.hospitalName,
+      lat: myRealLocation.lat,
+      lng: myRealLocation.lng,
+      radius: selectedRadius
+    };
+
+    // 1. Send via WebSocket for millisecond speed
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'AMBULANCE_START_TRIP', ...tripData }));
+    }
+
+    // 2. Send via REST
+    fetch('/api/emergency/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tripData)
+    });
+
+    showToast(`Emergency started! ${selectedRadius}m radius active.`);
+  }
+
+  function endTrip(){
+    isTripActive = false;
+    const btn = document.getElementById('btn-amb-toggle');
+    const status = document.getElementById('driver-status');
+    const gpsPill = document.getElementById('driver-gps-pill');
+    const latlng = document.getElementById('driver-latlng');
+
+    if (btn) { btn.textContent = '🚨 START EMERGENCY JOURNEY'; btn.style.background = 'var(--emergency)'; }
+    if (status) { status.textContent = 'STANDBY'; status.style.color = 'var(--text-dim)'; }
+    if (gpsPill) gpsPill.innerHTML = '<span style="color:var(--text-dim);">○ LOCATION OFF</span>';
+    if (latlng) latlng.textContent = 'OFF (Standby)';
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'AMBULANCE_STOP_TRIP' }));
+    }
+    fetch('/api/emergency/stop', { method: 'POST' });
+
+    showToast('Emergency ended. Location turned OFF.');
+  }
+
+  function handleDone(){
+    stopAmbulanceSiren();
+    isAcknowledgedForTrip = true;
+
+    document.getElementById('public-alert').style.display = 'none';
+    document.getElementById('public-idle').style.display = 'flex';
+    document.getElementById('idle-title').textContent = '✅ Route Cleared — Siren Stopped';
+    document.getElementById('idle-sub').textContent = 'You acknowledged the ambulance. Siren muted.';
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'USER_ACKNOWLEDGED' }));
+    }
+    showToast('Siren stopped. Thank you for clearing the lane!');
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    loadSavedDriverProfile();
+    connectWebSocket();
+    startHardwareGPSTracking(); // Pre-warm GPS on load
+    setTimeout(() => goTo('screen-login'), 1500);
+  });
+</script>
+</body>
+</html>

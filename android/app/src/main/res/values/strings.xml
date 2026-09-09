@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AmboAlert</string>
+    <string name="title_activity_main">AmboAlert</string>
+    <string name="package_name">com.manohar.amboalert</string>
+    <string name="custom_url_scheme">com.manohar.amboalert</string>
+</resources>
