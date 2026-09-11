@@ -1,0 +1,20 @@
+{
+  "name": "GeoAlert Emergency",
+  "short_name": "GeoAlert",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1220",
+  "theme_color": "#FF4757",
+  "icons": [
+    {
+      "src": "https://emojicdn.elk.sh/🚑?size=192",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://emojicdn.elk.sh/🚑?size=512",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
