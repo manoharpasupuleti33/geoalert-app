@@ -1,17 +1,20 @@
 {
-    "name": "geoalert-app",
-    "version": "1.0.0",
-    "description": "Smart ambulance alert app",
-    "main": "server.js",
-    "scripts": {
-        "start": "node server.js"
-    },
-    "dependencies": {
-        "@capacitor/android": "^8.5.1",
-        "@capacitor/cli": "^8.5.1",
-        "@capacitor/core": "^8.5.1",
-        "cors": "^2.8.5",
-        "express": "^4.19.2",
-        "ws": "^8.17.0"
-    }
+  "name": "geoalert-app",
+  "version": "1.0.0",
+  "description": "Smart ambulance alert app",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "echo build complete"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "ws": "^8.17.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.5.1",
+    "@capacitor/cli": "^8.5.1",
+    "@capacitor/core": "^8.5.1"
+  }
 }
