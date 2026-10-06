@@ -8,8 +8,6 @@
 <meta name="theme-color" content="#FF4757">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<!-- High-Speed Real-Time MQTT client over WebSocket -->
-<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
@@ -64,13 +62,11 @@
     background:none; border:none; color:var(--text-dim); cursor:pointer;
     font-size:16px; padding:4px 6px; display:flex; align-items:center; justify-content:center;
   }
-  .eye-btn:hover{color:var(--text);}
 
-  .btn{width:100%; padding:15px; border-radius:14px; border:none; cursor:pointer; font-weight:700; font-size:14.5px; font-family:inherit; transition:opacity .15s, background .15s;}
+  .btn{width:100%; padding:15px; border-radius:14px; border:none; cursor:pointer; font-weight:700; font-size:14.5px; font-family:inherit;}
   .btn-primary{background:var(--emergency); color:#fff;}
-  .btn-info{background:var(--info); color:#fff;}
   .btn-safe{background:var(--safe); color:#0B1220; font-size:16px; font-weight:800;}
-  .link-btn{background:none; border:none; color:var(--info); font-weight:700; cursor:pointer; font-size:13px; padding:0;}
+  .link-btn{background:none; border:none; color:var(--info); font-weight:700; cursor:pointer; font-size:13px;}
 
   .role-card{display:flex; align-items:center; gap:14px; background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:18px; cursor:pointer; margin-bottom:16px;}
   .role-card:hover{border-color:#3a4a6b;}
@@ -97,17 +93,15 @@
     box-shadow:0 4px 15px rgba(255,71,87,.5); letter-spacing:0.5px;
   }
 
-  .status-tag{position:absolute; top:14px; right:14px; font-size:9.5px; font-weight:800; color:var(--safe); border:1px solid var(--safe); padding:4px 8px; border-radius:999px; background:rgba(11,18,32,.8); z-index:10;}
+  .status-tag{position:absolute; top:14px; right:14px; font-size:9.5px; font-weight:800; color:var(--safe); border:1px solid var(--safe); padding:4px 8px; border-radius:999px;}
   .gps-badge{display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:var(--safe); background:rgba(53,208,127,.12); border:1px solid var(--safe); padding:4px 10px; border-radius:999px;}
   
-  /* Live Radar Meter Display */
   .radar-box{
     background:rgba(76,141,255,.1); border:1px solid var(--info);
     border-radius:14px; padding:12px; margin-top:14px; text-align:center;
   }
   .radar-dist{font-size:20px; font-weight:800; color:#fff; font-family:'Space Grotesk',sans-serif; margin-top:4px;}
 
-  /* Radius selector pills */
   .radius-selector{display:flex; gap:6px; margin:10px 0 14px;}
   .radius-btn{
     flex:1; padding:7px 0; border-radius:8px; font-size:12px; font-weight:700;
@@ -115,34 +109,32 @@
   }
   .radius-btn.active{background:var(--emergency); color:#fff; border-color:var(--emergency);}
 
-  .precision-pill{
-    font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; display:inline-block; margin-top:4px;
+  .perm-warning{
+    background:rgba(255,176,32,.15); border:1px solid var(--warning); color:var(--warning);
+    font-size:12px; font-weight:700; padding:10px; border-radius:10px; margin-bottom:12px; display:none; text-align:center;
   }
-  .precision-high{background:rgba(53,208,127,.15); color:var(--safe); border:1px solid rgba(53,208,127,.3);}
-  .precision-medium{background:rgba(255,176,32,.15); color:var(--warning); border:1px solid rgba(255,176,32,.3);}
-  .precision-low{background:rgba(255,71,87,.15); color:var(--emergency); border:1px solid rgba(255,71,87,.3);}
 
-  #toast{position:absolute; left:20px; right:20px; bottom:20px; background:#1e293b; color:#fff; padding:12px; border-radius:10px; font-size:13px; text-align:center; opacity:0; transition:opacity .2s; z-index:99; pointer-events:none;}
+  #toast{position:absolute; left:20px; right:20px; bottom:20px; background:#1e293b; color:#fff; padding:12px; border-radius:10px; font-size:13px; text-align:center; opacity:0; transition:opacity .2s; z-index:99;}
   #toast.show{opacity:1;}
 </style>
 </head>
 <body>
 
 <div id="shell">
-  <div class="status-tag" id="conn-status">SYNC: READY</div>
+  <div class="status-tag" id="conn-status">CONNECTING</div>
 
-  <!-- 1. SPLASH -->
+  <!-- SPLASH -->
   <div class="screen active" id="screen-splash" style="align-items:center; justify-content:center; text-align:center;">
     <div style="font-size:48px; margin-bottom:12px;">🚑</div>
     <h2>GEOALERT</h2>
-    <p style="color:var(--text-dim); font-size:13px;">Real-Time GPS Emergency Corridors</p>
+    <p style="color:var(--text-dim); font-size:13px;">High-Precision Satellite GPS</p>
   </div>
 
-  <!-- 2. LOGIN -->
+  <!-- LOGIN -->
   <div class="screen" id="screen-login">
     <div class="topbar"><span></span><span class="wordmark">GEOALERT</span><span></span></div>
     <h2 style="margin-top:10px;">Welcome Back</h2>
-    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Sign in to activate real-time tracking.</p>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Sign in to continue.</p>
 
     <div class="field">
       <label>Email Address</label>
@@ -153,7 +145,7 @@
       <label>Password</label>
       <div class="password-wrap">
         <input type="password" id="login-password" placeholder="••••••••" value="password123">
-        <button type="button" class="eye-btn" onclick="togglePasswordVisibility('login-password', this)" title="Show password">👁</button>
+        <button type="button" class="eye-btn" onclick="togglePasswordVisibility('login-password', this)">👁</button>
       </div>
     </div>
 
@@ -168,7 +160,7 @@
     </div>
   </div>
 
-  <!-- 3. SIGN UP -->
+  <!-- SIGN UP -->
   <div class="screen" id="screen-register">
     <div class="topbar">
       <button class="icon-btn" onclick="goTo('screen-login')" title="Back to Login">←</button>
@@ -187,7 +179,7 @@
         <label>Password</label>
         <div class="password-wrap">
           <input type="password" id="reg-pass" placeholder="At least 6 characters">
-          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-pass', this)" title="Show password">👁</button>
+          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-pass', this)">👁</button>
         </div>
       </div>
       
@@ -195,7 +187,7 @@
         <label>Confirm Password</label>
         <div class="password-wrap">
           <input type="password" id="reg-confirm" placeholder="••••••••">
-          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-confirm', this)" title="Show password">👁</button>
+          <button type="button" class="eye-btn" onclick="togglePasswordVisibility('reg-confirm', this)">👁</button>
         </div>
       </div>
     </div>
@@ -206,16 +198,20 @@
     </div>
   </div>
 
-  <!-- 4. ROLE SELECTION -->
+  <!-- ROLE SELECTION -->
   <div class="screen" id="screen-role">
     <div class="topbar">
       <button class="icon-btn" onclick="goTo('screen-login')" title="Back to Login">←</button>
       <span class="wordmark">SELECT ROLE</span>
-      <button class="icon-btn" onclick="logout()" title="Log Out">🚪</button>
+      <button class="icon-btn" onclick="logout()">🚪</button>
+    </div>
+
+    <div class="perm-warning" id="perm-warning-banner">
+      ⚠️ Please allow "Precise Location" in your phone settings!
     </div>
 
     <h2 style="margin:4px 0 4px;">Choose Mode</h2>
-    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Satellite GPS hardware active.</p>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Alerts only trigger after selecting Citizen mode.</p>
 
     <div class="role-card" onclick="handleAmbulanceRoleClick()">
       <div style="font-size:32px;">🚑</div>
@@ -229,12 +225,12 @@
       <div style="font-size:32px;">📍</div>
       <div>
         <b>Public User / Civilian</b>
-        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Receive live distance meter radar & instant siren alerts</div>
+        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Open radar monitor to receive siren alerts</div>
       </div>
     </div>
   </div>
 
-  <!-- 5. DRIVER PROFILE -->
+  <!-- DRIVER PROFILE -->
   <div class="screen" id="screen-driver-profile">
     <div class="topbar">
       <button class="icon-btn" onclick="goTo('screen-role')" title="Back to Roles">←</button>
@@ -255,13 +251,13 @@
     <button class="btn btn-primary" onclick="saveDriverProfileAndProceed()" style="margin-top:10px;">💾 SAVE & PROCEED TO DASHBOARD</button>
   </div>
 
-  <!-- 6. AMBULANCE DRIVER DASHBOARD -->
+  <!-- AMBULANCE DASHBOARD -->
   <div class="screen" id="screen-ambulance">
     <div class="topbar">
       <span class="wordmark">AMBULANCE DASHBOARD</span>
       <div style="display:flex; gap:8px;">
-        <button class="icon-btn" onclick="openDriverProfileEdit()" title="Edit Profile">👤</button>
-        <button class="icon-btn" onclick="exitAmbulanceToRole()" title="Back to Roles">✕</button>
+        <button class="icon-btn" onclick="openDriverProfileEdit()">👤</button>
+        <button class="icon-btn" onclick="exitAmbulanceToRole()">✕</button>
       </div>
     </div>
 
@@ -277,9 +273,14 @@
       <div style="font-size:13px; margin-bottom:6px;">Destination: <b id="dash-hospital-name">Govt. General Hospital</b></div>
       <div style="font-size:13px; margin-bottom:6px;">License: <span id="dash-license">DL-0420110012345</span></div>
       <div style="font-size:13px; margin-bottom:6px;">Hardware GPS: <span class="gps-badge" id="driver-gps-badge">🛰 Acquiring...</span></div>
-      <div style="font-size:13px; margin-bottom:4px;">Live Coordinates: <b id="driver-latlng">Locating...</b></div>
-      <div id="driver-precision-tag" class="precision-pill precision-high" style="display:none;">High Precision</div>
-      <div style="font-size:13px; margin-top:6px;">Trip Status: <b id="driver-status" style="color:var(--text-dim);">STANDBY</b></div>
+      <div style="font-size:13px; margin-bottom:6px;">Live Coordinates: <b id="driver-latlng">Locating...</b></div>
+      <div style="font-size:13px;">Trip Status: <b id="driver-status" style="color:var(--text-dim);">STANDBY</b></div>
+    </div>
+
+    <!-- Live Driver Radar -->
+    <div class="radar-box" id="driver-radar-box" style="margin-bottom:16px;">
+      <div style="font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase;">Distance to Nearest Citizen</div>
+      <div class="radar-dist" id="driver-radar-text">Start emergency to scan...</div>
     </div>
 
     <!-- Alert Radius Selector -->
@@ -294,26 +295,15 @@
       <div style="font-size:11.5px; color:var(--text-dim);" id="radius-desc">Alerts trigger when citizen is within 20 meters.</div>
     </div>
 
-    <!-- Live Testing & Simulation Mode -->
-    <div class="card" style="padding:14px; background:rgba(76,141,255,.07); border:1px dashed var(--info);">
-      <div style="font-size:12px; font-weight:700; color:var(--info); text-transform:uppercase;">🧪 Quick Test / Indoor Simulator</div>
-      <p style="font-size:11.5px; color:var(--text-dim); margin:4px 0 10px;">
-        Simulate an ambulance driving directly towards citizen to test sirens & geofencing on laptops or indoors.
-      </p>
-      <button class="btn btn-info" id="btn-demo-sim" onclick="toggleSimulation()" style="padding:10px; font-size:13px;">
-        🎮 SIMULATE APPROACH (TEST DEMO)
-      </button>
-    </div>
-
     <div style="flex:1;"></div>
     <button class="btn btn-primary" id="btn-amb-toggle" onclick="toggleTrip()">🚨 START EMERGENCY JOURNEY</button>
   </div>
 
-  <!-- 7. CITIZEN MONITOR -->
+  <!-- CITIZEN MONITOR -->
   <div class="screen" id="screen-public">
     <div class="topbar">
       <span class="wordmark">CITIZEN MONITOR</span>
-      <button class="icon-btn" onclick="exitPublicToRole()" title="Back to Roles">✕</button>
+      <button class="icon-btn" onclick="exitPublicToRole()">✕</button>
     </div>
 
     <!-- IDLE STATE -->
@@ -323,12 +313,11 @@
           <svg viewBox="0 0 64 64"><path d="M32 4 L54 12 V30 C54 44 44 54 32 60 C20 54 10 44 10 30 V12 Z" fill="#35D07F"/><path d="M20 30 L28 38 L45 20" fill="none" stroke="#0B1220" stroke-width="4.5" stroke-linecap="round"/></svg>
         </div>
         <h3 id="idle-title" style="margin:6px 0;">Corridor Clear</h3>
-        <p id="idle-sub" style="color:var(--text-dim); font-size:13px;">GPS radar active. Siren triggers instantly when an ambulance approaches.</p>
+        <p id="idle-sub" style="color:var(--text-dim); font-size:13px;">Radar active. Siren triggers instantly when an ambulance enters your zone.</p>
         
         <div style="margin-top:10px;"><span class="gps-badge" id="citizen-gps-badge">🛰 Acquiring GPS...</span></div>
-        <div id="citizen-precision-tag" class="precision-pill precision-high" style="display:none;">High Precision</div>
 
-        <!-- Live Distance Radar Box -->
+        <!-- Live Citizen Radar Box -->
         <div class="radar-box" id="radar-box">
           <div style="font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase;">Live Distance to Ambulance</div>
           <div class="radar-dist" id="radar-distance-text">Waiting for emergency start...</div>
@@ -365,19 +354,14 @@
 
 <script>
   let currentUser = null;
-  let currentRole = null;
+  let currentRole = null; // Strictly null on startup!
+  let ws = null;
   let isTripActive = false;
   let isAcknowledgedForTrip = false;
-  let selectedRadius = 20; // 20m Default
+  let selectedRadius = 20;
 
-  let myRealLocation = { lat: null, lng: null, accuracy: null };
-  let emaLocation = { lat: null, lng: null };
-  const EMA_ALPHA = 0.65; // Smoothing factor for GPS drift filter
+  let myRealLocation = { lat: null, lng: null };
   let gpsWatchId = null;
-
-  let activeAmbulanceTrip = null; // { ambulanceId, destination, lat, lng, radius, status }
-  let isSimulating = false;
-  let simInterval = null;
 
   let savedDriverProfile = {
     name: 'Ramesh Reddy',
@@ -387,7 +371,6 @@
     hospitalName: 'Govt. General Hospital'
   };
 
-  // Password Visibility Toggle
   function togglePasswordVisibility(inputId, btn) {
     const input = document.getElementById(inputId);
     if (!input) return;
@@ -411,8 +394,6 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
     } catch(e) {}
   }
-  document.addEventListener('click', unlockMobileAudio, { once: true });
-  document.addEventListener('touchstart', unlockMobileAudio, { once: true });
 
   function startAmbulanceSiren() {
     unlockMobileAudio();
@@ -461,7 +442,7 @@
     if (!t) return;
     t.textContent = msg;
     t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 3000);
+    setTimeout(() => t.classList.remove('show'), 2600);
   }
 
   function setRadius(r, btn) {
@@ -471,397 +452,80 @@
     const desc = document.getElementById('radius-desc');
     if (desc) desc.textContent = `Alerts trigger when citizen is within ${r >= 1000 ? (r/1000) + 'km' : r + ' meters'}.`;
     showToast(`Detection radius set to ${r >= 1000 ? (r/1000) + 'km' : r + 'm'}`);
-
-    if (isTripActive && currentRole === 'ambulance') {
-      RealtimeSync.broadcast({
-        type: 'AMBULANCE_TRIP_STARTED',
-        trip: {
-          ambulanceId: savedDriverProfile.ambulanceNumber,
-          destination: savedDriverProfile.hospitalName,
-          lat: emaLocation.lat || myRealLocation.lat,
-          lng: emaLocation.lng || myRealLocation.lng,
-          radius: selectedRadius,
-          status: 'ACTIVE'
-        }
-      });
-    }
   }
 
-  // ----------------------------------------------------
-  // HAVERSINE DISTANCE FORMULA (METERS)
-  // ----------------------------------------------------
-  function getDistanceMeters(lat1, lon1, lat2, lon2) {
-    if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return null;
-    const R = 6371000;
-    const dLat = ((lat2 - lat1) * Math.PI) / 180;
-    const dLon = ((lon2 - lon1) * Math.PI) / 180;
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos((lat1 * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  }
+  // Stores latest GPS accuracy so server can use it for smarter thresholds
+  let myGpsAccuracy = 50;
 
-  // ----------------------------------------------------
-  // ROBUST MULTI-STAGE GPS ENGINE WITH DRIFT FILTER
-  // ----------------------------------------------------
   function startHardwareGPSTracking() {
-    if (!('geolocation' in navigator)) {
-      showToast('Geolocation is not supported on this browser.');
-      return;
-    }
+    if (!('geolocation' in navigator)) return;
+
+    // maximumAge:0 forces fresh hardware GPS every call — never use cached
+    const options = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 
     const updateCoords = (pos) => {
-      const rawLat = pos.coords.latitude;
-      const rawLng = pos.coords.longitude;
-      const acc = Math.round(pos.coords.accuracy || 15);
+      myRealLocation.lat = pos.coords.latitude;
+      myRealLocation.lng = pos.coords.longitude;
+      myGpsAccuracy = Math.round(pos.coords.accuracy);
+      const acc = myGpsAccuracy;
 
-      myRealLocation.lat = rawLat;
-      myRealLocation.lng = rawLng;
-      myRealLocation.accuracy = acc;
-
-      // Apply Exponential Moving Average (EMA) to eliminate GPS bounce/jitter
-      if (emaLocation.lat == null || emaLocation.lng == null) {
-        emaLocation.lat = rawLat;
-        emaLocation.lng = rawLng;
+      const warnBanner = document.getElementById('perm-warning-banner');
+      if (acc > 50) {
+        if (warnBanner) {
+          warnBanner.style.display = 'block';
+          warnBanner.textContent = `⚠️ Low GPS accuracy (±${acc}m). Enable 'Precise Location' in Settings!`;
+        }
       } else {
-        emaLocation.lat = EMA_ALPHA * rawLat + (1 - EMA_ALPHA) * emaLocation.lat;
-        emaLocation.lng = EMA_ALPHA * rawLng + (1 - EMA_ALPHA) * emaLocation.lng;
+        if (warnBanner) warnBanner.style.display = 'none';
       }
 
-      // Update Driver Badges
       const dBadge = document.getElementById('driver-gps-badge');
-      const dTag = document.getElementById('driver-precision-tag');
       if (dBadge) dBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
-      if (dTag) {
-        dTag.style.display = 'inline-block';
-        updatePrecisionPill(dTag, acc);
-      }
 
-      // Update Citizen Badges
       const cBadge = document.getElementById('citizen-gps-badge');
-      const cTag = document.getElementById('citizen-precision-tag');
-      const cTxt = document.getElementById('citizen-coords-text');
       if (cBadge) cBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
-      if (cTag) {
-        cTag.style.display = 'inline-block';
-        updatePrecisionPill(cTag, acc);
-      }
-      if (cTxt) cTxt.textContent = `Live: ${emaLocation.lat.toFixed(6)}, ${emaLocation.lng.toFixed(6)}`;
+
+      const cTxt = document.getElementById('citizen-coords-text');
+      if (cTxt) cTxt.textContent = `Live: ${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)} ±${acc}m`;
 
       if (currentRole === 'ambulance' && !isTripActive) {
         const latlng = document.getElementById('driver-latlng');
-        if (latlng) latlng.textContent = `${emaLocation.lat.toFixed(6)}, ${emaLocation.lng.toFixed(6)}`;
+        if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)}`;
       }
 
-      // If in active trip, broadcast updated position
-      if (currentRole === 'ambulance' && isTripActive && !isSimulating) {
-        RealtimeSync.broadcast({
+      // Push location to server on EVERY GPS update (with accuracy so server can compensate)
+      if (ws && ws.readyState === WebSocket.OPEN && currentRole) {
+        ws.send(JSON.stringify({
           type: 'LOCATION_UPDATE',
-          role: 'ambulance',
-          lat: emaLocation.lat,
-          lng: emaLocation.lng,
-          radius: selectedRadius,
-          ambulanceId: savedDriverProfile.ambulanceNumber,
-          destination: savedDriverProfile.hospitalName
-        });
-      }
-
-      // If citizen, evaluate geofence against known active ambulance trip
-      if (currentRole === 'public' && activeAmbulanceTrip && activeAmbulanceTrip.lat != null) {
-        evaluateCitizenGeofence(activeAmbulanceTrip.lat, activeAmbulanceTrip.lng, activeAmbulanceTrip.radius);
+          lat: myRealLocation.lat,
+          lng: myRealLocation.lng,
+          accuracy: acc
+        }));
       }
     };
 
-    function updatePrecisionPill(element, acc) {
-      if (acc <= 15) {
-        element.className = 'precision-pill precision-high';
-        element.textContent = `Satellite Precision: ±${acc}m`;
-      } else if (acc <= 50) {
-        element.className = 'precision-pill precision-medium';
-        element.textContent = `Cellular/WiFi: ±${acc}m`;
-      } else {
-        element.className = 'precision-pill precision-low';
-        element.textContent = `Low/IP: ±${acc}m (Try Test Simulator)`;
-      }
-    }
-
-    // Stage 1: Attempt High-Accuracy Satellite Lock
-    const highOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 };
-    navigator.geolocation.getCurrentPosition(
-      updateCoords,
-      (err) => {
-        console.warn('High accuracy GPS timed out, falling back to network positioning:', err);
-        // Stage 2: Fallback to Cellular/WiFi
-        const lowOptions = { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 };
-        navigator.geolocation.getCurrentPosition(updateCoords, (e) => {
-          showToast('Please enable Location permission in browser settings.');
-        }, lowOptions);
-      },
-      highOptions
-    );
-
-    // Continuous WatchPosition
+    // Immediate one-shot for fastest possible first fix
+    navigator.geolocation.getCurrentPosition(updateCoords, (e) => console.warn(e), options);
+    // Continuous watch for every movement
     if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = navigator.geolocation.watchPosition(updateCoords, (e) => console.warn(e), {
-      enableHighAccuracy: true,
-      maximumAge: 1000,
-      timeout: 10000
-    });
+    gpsWatchId = navigator.geolocation.watchPosition(updateCoords, (e) => console.warn(e), options);
+
+    // Force-push location every 2s even if watchPosition hasn't fired yet
+    // Critical fix: some Android/iOS devices have slow watchPosition intervals
+    if (window._gpsForceInterval) clearInterval(window._gpsForceInterval);
+    window._gpsForceInterval = setInterval(() => {
+      if (myRealLocation.lat != null && ws && ws.readyState === WebSocket.OPEN && currentRole) {
+        ws.send(JSON.stringify({
+          type: 'LOCATION_UPDATE',
+          lat: myRealLocation.lat,
+          lng: myRealLocation.lng,
+          accuracy: myGpsAccuracy
+        }));
+      }
+    }, 2000);
   }
 
-  // ----------------------------------------------------
-  // GEOFENCE EVALUATION WITH HYSTERESIS
-  // ----------------------------------------------------
-  function evaluateCitizenGeofence(ambLat, ambLng, threshold) {
-    if (myRealLocation.lat == null && emaLocation.lat == null) return;
-    const curLat = emaLocation.lat || myRealLocation.lat;
-    const curLng = emaLocation.lng || myRealLocation.lng;
-
-    const rawDistance = getDistanceMeters(ambLat, ambLng, curLat, curLng);
-    if (rawDistance == null) return;
-
-    const distance = Math.max(1, Math.round(rawDistance));
-    const effectiveThreshold = threshold || 20;
-
-    // Update Live Radar Box
-    const rText = document.getElementById('radar-distance-text');
-    const rHint = document.getElementById('radar-hint');
-    if (rText) rText.textContent = `${distance} Meters Away`;
-    if (rHint) rHint.textContent = `Alert triggers at ≤ ${effectiveThreshold}m (Current: ${distance}m)`;
-
-    // Trigger Geofence Alarm
-    if (distance <= effectiveThreshold) {
-      if (!isAcknowledgedForTrip) {
-        startAmbulanceSiren();
-        document.getElementById('public-idle').style.display = 'none';
-        document.getElementById('public-alert').style.display = 'flex';
-        document.getElementById('alert-distance-badge').textContent = `${distance} METERS AWAY`;
-        document.getElementById('alert-amb-id').textContent = activeAmbulanceTrip?.ambulanceId || 'AMB-107';
-        document.getElementById('alert-hospital-id').textContent = activeAmbulanceTrip?.destination || 'Govt. General Hospital';
-      }
-    } else if (distance > effectiveThreshold + 10) {
-      // Hysteresis: clear alarm only when 10m beyond threshold
-      if (!isAcknowledgedForTrip) {
-        stopAmbulanceSiren();
-        document.getElementById('public-alert').style.display = 'none';
-        document.getElementById('public-idle').style.display = 'flex';
-        document.getElementById('idle-title').textContent = 'Corridor Clear';
-        document.getElementById('idle-sub').textContent = `Ambulance is ${distance}m away.`;
-      }
-    }
-  }
-
-  // ----------------------------------------------------
-  // HYBRID REAL-TIME ENGINE (MQTT WSS + BroadcastChannel + REST)
-  // ----------------------------------------------------
-  const RealtimeSync = {
-    bc: null,
-    mqttClient: null,
-    connected: false,
-    clientId: 'geoalert_' + Math.random().toString(16).substring(2, 10),
-
-    init() {
-      // 1. Native BroadcastChannel for instant 0ms multi-tab sync
-      try {
-        if ('BroadcastChannel' in window) {
-          this.bc = new BroadcastChannel('geoalert_sync_channel');
-          this.bc.onmessage = (event) => {
-            if (event.data) this.processMessage(event.data);
-          };
-        }
-      } catch(e) {}
-
-      // 2. Storage Event fallback
-      window.addEventListener('storage', (e) => {
-        if (e.key === 'geoalert_sync_packet' && e.newValue) {
-          try {
-            const data = JSON.parse(e.newValue);
-            this.processMessage(data);
-          } catch(err) {}
-        }
-      });
-
-      // 3. Connect to secure high-speed MQTT over WebSocket relay
-      this.initMqtt();
-
-      // 4. Periodic REST heartbeat check
-      setInterval(() => {
-        if (currentRole === 'public') this.pollHeartbeat();
-      }, 2500);
-    },
-
-    initMqtt() {
-      const broker = 'wss://broker.emqx.io:8084/mqtt';
-      const tryConnect = () => {
-        if (typeof mqtt === 'undefined') {
-          setTimeout(tryConnect, 800);
-          return;
-        }
-        try {
-          this.mqttClient = mqtt.connect(broker, {
-            clientId: this.clientId,
-            clean: true,
-            connectTimeout: 6000,
-            reconnectPeriod: 3000
-          });
-
-          this.mqttClient.on('connect', () => {
-            this.connected = true;
-            this.updateBadge('CONNECTED (WSS)', 'var(--safe)');
-            this.mqttClient.subscribe('geoalert/channel/precision', { qos: 0 });
-          });
-
-          this.mqttClient.on('message', (topic, payload) => {
-            try {
-              const data = JSON.parse(payload.toString());
-              if (data._sender !== this.clientId) {
-                this.processMessage(data);
-              }
-            } catch(e) {}
-          });
-
-          this.mqttClient.on('error', () => {
-            this.updateBadge('LOCAL SYNC READY', 'var(--warning)');
-          });
-
-          this.mqttClient.on('close', () => {
-            this.connected = false;
-            this.updateBadge('LOCAL SYNC READY', 'var(--warning)');
-          });
-        } catch(e) {
-          this.updateBadge('LOCAL SYNC READY', 'var(--warning)');
-        }
-      };
-
-      tryConnect();
-    },
-
-    updateBadge(text, color) {
-      const conn = document.getElementById('conn-status');
-      if (conn) {
-        conn.textContent = text;
-        conn.style.color = color;
-        conn.style.borderColor = color;
-      }
-    },
-
-    broadcast(msg) {
-      msg._sender = this.clientId;
-      msg._timestamp = Date.now();
-
-      // 1. BroadcastChannel
-      if (this.bc) {
-        try { this.bc.postMessage(msg); } catch(e){}
-      }
-
-      // 2. LocalStorage Sync
-      try {
-        localStorage.setItem('geoalert_sync_packet', JSON.stringify({ ...msg, _rnd: Math.random() }));
-      } catch(e){}
-
-      // 3. MQTT Relay
-      if (this.mqttClient && this.connected) {
-        try {
-          this.mqttClient.publish('geoalert/channel/precision', JSON.stringify(msg));
-        } catch(e){}
-      }
-
-      // 4. REST Sync
-      if (msg.type === 'AMBULANCE_TRIP_STARTED') {
-        fetch('/api/emergency/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(msg.trip || {})
-        }).catch(()=>{});
-      } else if (msg.type === 'AMBULANCE_STOP_TRIP') {
-        fetch('/api/emergency/stop', { method: 'POST' }).catch(()=>{});
-      } else if (msg.type === 'LOCATION_UPDATE' && msg.role === 'ambulance') {
-        fetch('/api/emergency/update', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lat: msg.lat, lng: msg.lng })
-        }).catch(()=>{});
-      }
-    },
-
-    async pollHeartbeat() {
-      try {
-        const res = await fetch('/api/emergency/status');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.active && data.trip) {
-            this.processMessage({
-              type: 'AMBULANCE_TRIP_STARTED',
-              trip: data.trip
-            });
-          } else if (!data.active && activeAmbulanceTrip) {
-            this.processMessage({ type: 'AMBULANCE_TRIP_STOPPED' });
-          }
-        }
-      } catch(e) {}
-    },
-
-    processMessage(data) {
-      if (data.type === 'AMBULANCE_TRIP_STARTED') {
-        activeAmbulanceTrip = data.trip;
-        isAcknowledgedForTrip = false;
-        if (currentRole === 'public') {
-          document.getElementById('idle-title').textContent = '🚨 Ambulance Active';
-          document.getElementById('idle-sub').textContent = `${data.trip.ambulanceId || 'AMB-107'} is on emergency run. Monitoring distance...`;
-          if (data.trip.lat != null) {
-            evaluateCitizenGeofence(data.trip.lat, data.trip.lng, data.trip.radius);
-          }
-        }
-      }
-
-      if (data.type === 'LOCATION_UPDATE' && data.role === 'ambulance') {
-        if (!activeAmbulanceTrip) {
-          activeAmbulanceTrip = {
-            ambulanceId: data.ambulanceId || 'AMB-107',
-            destination: data.destination || 'Govt. General Hospital',
-            radius: data.radius || 20,
-            status: 'ACTIVE'
-          };
-        }
-        activeAmbulanceTrip.lat = data.lat;
-        activeAmbulanceTrip.lng = data.lng;
-        if (data.radius) activeAmbulanceTrip.radius = data.radius;
-
-        if (currentRole === 'public') {
-          evaluateCitizenGeofence(data.lat, data.lng, activeAmbulanceTrip.radius);
-        }
-      }
-
-      if (data.type === 'AMBULANCE_STOP_TRIP') {
-        activeAmbulanceTrip = null;
-        isAcknowledgedForTrip = false;
-        stopAmbulanceSiren();
-        if (currentRole === 'public') {
-          document.getElementById('public-alert').style.display = 'none';
-          document.getElementById('public-idle').style.display = 'flex';
-          const rText = document.getElementById('radar-distance-text');
-          if (rText) rText.textContent = 'Waiting for emergency start...';
-          document.getElementById('idle-title').textContent = 'Corridor Clear';
-          document.getElementById('idle-sub').textContent = 'Ambulance trip ended. All corridors clear.';
-          showToast('Ambulance emergency journey finished.');
-        }
-      }
-
-      if (data.type === 'USER_ACKNOWLEDGED') {
-        if (currentRole === 'ambulance') {
-          showToast('A citizen in the corridor has given way!');
-        }
-      }
-    }
-  };
-
-  // ----------------------------------------------------
-  // AUTH & PROFILES
-  // ----------------------------------------------------
+  // Auth
   async function handleLogin(){
     unlockMobileAudio();
     const email = document.getElementById('login-email').value.trim();
@@ -876,21 +540,11 @@
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
+      currentRole = null; // Reset role
       loadSavedDriverProfile();
       startHardwareGPSTracking();
       goTo('screen-role');
-    } catch(err){
-      // Support demo login offline
-      if (email && password) {
-        currentUser = { id: 'demo-user', email, role: 'public' };
-        loadSavedDriverProfile();
-        startHardwareGPSTracking();
-        goTo('screen-role');
-        showToast('Signed in in local mode.');
-      } else {
-        showToast(err.message);
-      }
-    }
+    } catch(err){ showToast(err.message); }
   }
 
   async function handleRegister(){
@@ -914,36 +568,42 @@
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
+      currentRole = null;
       startHardwareGPSTracking();
       showToast('Account created successfully!');
       goTo('screen-role');
-    } catch(err) {
-      currentUser = { id: Date.now().toString(), name, email, role: 'public' };
-      startHardwareGPSTracking();
-      showToast('Account created locally!');
-      goTo('screen-role');
-    }
+    } catch(err) { showToast(err.message); }
   }
 
   function logout(){
     stopAmbulanceSiren();
-    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
-    if (isSimulating) stopSimulation();
-    isTripActive = false;
-    currentUser = null;
     currentRole = null;
+    currentUser = null;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
+    }
+    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+    isTripActive = false;
     showToast('Logged out successfully.');
     goTo('screen-login');
   }
 
   function exitAmbulanceToRole(){
     if (isTripActive) endTrip();
-    if (isSimulating) stopSimulation();
+    currentRole = null;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
+    }
     goTo('screen-role');
   }
 
+  // FIX: Unregister immediately when leaving Citizen mode
   function exitPublicToRole(){
     stopAmbulanceSiren();
+    currentRole = null;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
+    }
     goTo('screen-role');
   }
 
@@ -990,59 +650,162 @@
   }
 
   function saveDriverProfileAndProceed(){
-    const name = (document.getElementById('drv-name')?.value || '').trim();
-    const phone = (document.getElementById('drv-phone')?.value || '').trim();
-    const license = (document.getElementById('drv-license')?.value || '').trim();
-    const ambulanceNumber = (document.getElementById('drv-amb-num')?.value || '').trim();
-    const hospitalName = (document.getElementById('drv-hospital')?.value || '').trim();
+    try {
+      const name = (document.getElementById('drv-name')?.value || '').trim();
+      const phone = (document.getElementById('drv-phone')?.value || '').trim();
+      const license = (document.getElementById('drv-license')?.value || '').trim();
+      const ambulanceNumber = (document.getElementById('drv-amb-num')?.value || '').trim();
+      const hospitalName = (document.getElementById('drv-hospital')?.value || '').trim();
 
-    if (!name || !ambulanceNumber || !hospitalName) {
-      showToast('Please fill Name, Ambulance Number, and Hospital.');
-      return;
+      if (!name || !ambulanceNumber || !hospitalName) {
+        showToast('Please fill Name, Ambulance Number, and Hospital.');
+        return;
+      }
+
+      savedDriverProfile = { name, phone, license, ambulanceNumber, hospitalName };
+      try { localStorage.setItem('geoalert_driver_profile', JSON.stringify(savedDriverProfile)); } catch (e) {}
+
+      fetch('/api/driver/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser?.id, ...savedDriverProfile })
+      }).catch(e => console.log(e));
+
+      updateDriverDashboardUI();
+      selectRole('ambulance');
+    } catch (err) {
+      selectRole('ambulance');
     }
+  }
 
-    savedDriverProfile = { name, phone, license, ambulanceNumber, hospitalName };
-    try { localStorage.setItem('geoalert_driver_profile', JSON.stringify(savedDriverProfile)); } catch (e) {}
+  // WebSocket Live Radar
+  function connectWebSocket(){
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${window.location.host}`);
 
-    fetch('/api/driver/profile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: currentUser?.id, ...savedDriverProfile })
-    }).catch(()=>{});
+    ws.onopen = () => {
+      const conn = document.getElementById('conn-status');
+      if (conn) { conn.textContent = 'LIVE'; conn.style.color = 'var(--safe)'; conn.style.borderColor = 'var(--safe)'; }
+      if (currentUser && currentRole) registerClientRole();
+    };
 
-    updateDriverDashboardUI();
-    selectRole('ambulance');
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+
+      if (data.type === 'AMBULANCE_TRIP_STOPPED') {
+        stopAmbulanceSiren();
+        isAcknowledgedForTrip = false;
+        if (currentRole === 'public') {
+          document.getElementById('public-alert').style.display = 'none';
+          document.getElementById('public-idle').style.display = 'flex';
+          const rText = document.getElementById('radar-distance-text');
+          if (rText) rText.textContent = 'Waiting for emergency start...';
+          document.getElementById('idle-title').textContent = 'Corridor Clear';
+          document.getElementById('idle-sub').textContent = 'Ambulance trip ended. All corridors clear.';
+          showToast('Ambulance emergency trip ended.');
+        }
+        if (currentRole === 'ambulance') {
+          const dRadar = document.getElementById('driver-radar-text');
+          if (dRadar) dRadar.textContent = 'Trip ended.';
+        }
+      }
+
+      // CITIZEN RADAR FEED: ONLY update if citizen screen is actively open!
+      if (data.type === 'LIVE_RADAR_UPDATE') {
+        const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
+        if (currentRole === 'public' && isCitizenScreenOpen) {
+          const rText = document.getElementById('radar-distance-text');
+          const rHint = document.getElementById('radar-hint');
+          if (rText) rText.textContent = `${data.meters} Meters Away`;
+          const effectiveThr = data.effectiveThreshold || data.threshold;
+          if (rHint) rHint.textContent = `Alert triggers at ≤ ${data.threshold}m (effective: ${Math.round(effectiveThr)}m with GPS correction)`;
+        }
+      }
+
+      if (data.type === 'DRIVER_RADAR_UPDATE') {
+        if (currentRole === 'ambulance') {
+          const dRadar = document.getElementById('driver-radar-text');
+          if (dRadar) dRadar.textContent = `${data.meters} Meters to Nearest Citizen`;
+        }
+      }
+
+      // STRICT ALARM TRIGGER: ONLY trigger if phone is actively on the Citizen Monitor screen!
+      if (data.type === 'GEOFENCE_ALERT_TRIGGER') {
+        const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
+        if (currentRole === 'public' && isCitizenScreenOpen && !isAcknowledgedForTrip) {
+          startAmbulanceSiren();
+          document.getElementById('public-idle').style.display = 'none';
+          document.getElementById('public-alert').style.display = 'flex';
+          document.getElementById('alert-distance-badge').textContent = `${data.meters} METERS AWAY`;
+          document.getElementById('alert-amb-id').textContent = data.ambulanceId || 'AMB-107';
+          document.getElementById('alert-hospital-id').textContent = data.destination || 'Govt. General Hospital';
+        }
+      }
+
+      if (data.type === 'AMBULANCE_OUT_OF_RANGE') {
+        stopAmbulanceSiren();
+        isAcknowledgedForTrip = false;
+        const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
+        if (currentRole === 'public' && isCitizenScreenOpen) {
+          document.getElementById('public-alert').style.display = 'none';
+          document.getElementById('public-idle').style.display = 'flex';
+          document.getElementById('idle-title').textContent = 'Corridor Clear';
+          document.getElementById('idle-sub').textContent = `Ambulance moved outside alert radius (${data.meters}m away).`;
+        }
+      }
+    };
+
+    ws.onclose = () => {
+      const conn = document.getElementById('conn-status');
+      if (conn) { conn.textContent = 'RECONNECTING'; conn.style.color = 'var(--warning)'; conn.style.borderColor = 'var(--warning)'; }
+      setTimeout(connectWebSocket, 2000);
+    };
+  }
+
+  // 20s Keep-alive
+  setInterval(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'HEARTBEAT' }));
+    }
+  }, 20000);
+
+  function registerClientRole(){
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      type: 'REGISTER_CLIENT',
+      role: currentRole || 'none',
+      userId: currentUser?.id,
+      lat: myRealLocation.lat,
+      lng: myRealLocation.lng
+    }));
   }
 
   function selectRole(role){
     currentRole = role;
     startHardwareGPSTracking();
+    registerClientRole();
     if (role === 'ambulance') {
       updateDriverDashboardUI();
       goTo('screen-ambulance');
     } else {
       goTo('screen-public');
-      if (activeAmbulanceTrip && activeAmbulanceTrip.lat != null) {
-        evaluateCitizenGeofence(activeAmbulanceTrip.lat, activeAmbulanceTrip.lng, activeAmbulanceTrip.radius);
-      }
     }
   }
 
-  // ----------------------------------------------------
-  // AMBULANCE JOURNEY CONTROLS
-  // ----------------------------------------------------
   function toggleTrip(){
-    if (!isTripActive) startTrip(false);
+    if (!isTripActive) startTrip();
     else endTrip();
   }
 
-  function startTrip(isFromSim = false){
-    // Ensure coordinates exist (fallback to default city coordinates if testing on laptop without GPS)
+  function startTrip(){
     if (myRealLocation.lat == null) {
-      myRealLocation.lat = 17.385044;
-      myRealLocation.lng = 78.486671;
-      emaLocation.lat = 17.385044;
-      emaLocation.lng = 78.486671;
+      showToast('Acquiring satellite GPS fix... please wait 1 second.');
+      navigator.geolocation.getCurrentPosition((pos) => {
+        myRealLocation.lat = pos.coords.latitude;
+        myRealLocation.lng = pos.coords.longitude;
+        startTrip();
+      }, (e) => showToast('Please enable Location permission in browser!'), { enableHighAccuracy: true, maximumAge: 0 });
+      return;
     }
 
     isTripActive = true;
@@ -1054,34 +817,31 @@
     if (btn) { btn.textContent = '🛑 END EMERGENCY TRIP'; btn.style.background = 'var(--info)'; }
     if (status) { status.textContent = '🔴 EMERGENCY ACTIVE'; status.style.color = 'var(--emergency)'; }
     if (gpsPill) gpsPill.innerHTML = '<span style="color:var(--safe);">● GPS BROADCASTING</span>';
-    if (latlng) latlng.textContent = `${(emaLocation.lat || myRealLocation.lat).toFixed(6)}, ${(emaLocation.lng || myRealLocation.lng).toFixed(6)} (Live)`;
+    if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)} (Live)`;
 
-    const trip = {
+    const tripData = {
       ambulanceId: savedDriverProfile.ambulanceNumber,
       destination: savedDriverProfile.hospitalName,
-      lat: emaLocation.lat || myRealLocation.lat,
-      lng: emaLocation.lng || myRealLocation.lng,
-      radius: selectedRadius,
-      status: 'ACTIVE'
+      lat: myRealLocation.lat,
+      lng: myRealLocation.lng,
+      radius: selectedRadius
     };
 
-    activeAmbulanceTrip = trip;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'AMBULANCE_START_TRIP', ...tripData }));
+    }
 
-    // Broadcast through hybrid real-time network
-    RealtimeSync.broadcast({
-      type: 'AMBULANCE_TRIP_STARTED',
-      trip
+    fetch('/api/emergency/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tripData)
     });
 
-    if (!isFromSim) {
-      showToast(`Emergency started! ${selectedRadius}m radius active.`);
-    }
+    showToast(`Emergency started! ${selectedRadius}m radius active.`);
   }
 
   function endTrip(){
     isTripActive = false;
-    if (isSimulating) stopSimulation();
-
     const btn = document.getElementById('btn-amb-toggle');
     const status = document.getElementById('driver-status');
     const gpsPill = document.getElementById('driver-gps-pill');
@@ -1092,11 +852,10 @@
     if (gpsPill) gpsPill.innerHTML = '<span style="color:var(--text-dim);">○ LOCATION OFF</span>';
     if (latlng) latlng.textContent = 'OFF (Standby)';
 
-    activeAmbulanceTrip = null;
-
-    RealtimeSync.broadcast({
-      type: 'AMBULANCE_STOP_TRIP'
-    });
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'AMBULANCE_STOP_TRIP' }));
+    }
+    fetch('/api/emergency/stop', { method: 'POST' });
 
     showToast('Emergency ended. Location turned OFF.');
   }
@@ -1110,103 +869,15 @@
     document.getElementById('idle-title').textContent = '✅ Route Cleared — Siren Stopped';
     document.getElementById('idle-sub').textContent = 'You acknowledged the ambulance. Siren muted.';
 
-    RealtimeSync.broadcast({
-      type: 'USER_ACKNOWLEDGED'
-    });
-
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'USER_ACKNOWLEDGED' }));
+    }
     showToast('Siren stopped. Thank you for clearing the lane!');
   }
 
-  // ----------------------------------------------------
-  // INTERACTIVE APPROACH SIMULATOR (TEST DEMO)
-  // ----------------------------------------------------
-  function toggleSimulation() {
-    if (isSimulating) {
-      stopSimulation();
-    } else {
-      startSimulation();
-    }
-  }
-
-  function startSimulation() {
-    if (myRealLocation.lat == null) {
-      myRealLocation.lat = 17.385044;
-      myRealLocation.lng = 78.486671;
-      emaLocation.lat = 17.385044;
-      emaLocation.lng = 78.486671;
-    }
-
-    isSimulating = true;
-    const btn = document.getElementById('btn-demo-sim');
-    if (btn) {
-      btn.textContent = '🛑 STOP SIMULATOR';
-      btn.style.background = 'var(--emergency)';
-    }
-
-    if (!isTripActive) startTrip(true);
-
-    // Position virtual ambulance ~130 meters away
-    const targetLat = emaLocation.lat || myRealLocation.lat;
-    const targetLng = emaLocation.lng || myRealLocation.lng;
-    let simLat = targetLat + 0.00115;
-    let simLng = targetLng + 0.00055;
-
-    showToast('🎮 Approach simulator active! Ambulance moving towards citizen...');
-
-    simInterval = setInterval(() => {
-      if (!isSimulating) return;
-
-      // Smooth step towards citizen
-      const dLat = (targetLat - simLat) * 0.15;
-      const dLng = (targetLng - simLng) * 0.15;
-
-      simLat += dLat;
-      simLng += dLng;
-
-      const curDistance = Math.round(getDistanceMeters(simLat, simLng, targetLat, targetLng));
-
-      const latlng = document.getElementById('driver-latlng');
-      if (latlng) latlng.textContent = `${simLat.toFixed(6)}, ${simLng.toFixed(6)} (~${curDistance}m away)`;
-
-      // Broadcast position
-      RealtimeSync.broadcast({
-        type: 'LOCATION_UPDATE',
-        role: 'ambulance',
-        lat: simLat,
-        lng: simLng,
-        radius: selectedRadius,
-        ambulanceId: savedDriverProfile.ambulanceNumber,
-        destination: savedDriverProfile.hospitalName,
-        isSimulated: true
-      });
-
-      if (curDistance <= 4) {
-        showToast('🚑 Ambulance arrived! Simulation finished.');
-        stopSimulation();
-      }
-    }, 1100);
-  }
-
-  function stopSimulation() {
-    isSimulating = false;
-    if (simInterval) {
-      clearInterval(simInterval);
-      simInterval = null;
-    }
-    const btn = document.getElementById('btn-demo-sim');
-    if (btn) {
-      btn.textContent = '🎮 SIMULATE APPROACH (TEST DEMO)';
-      btn.style.background = 'var(--info)';
-    }
-    showToast('Simulation stopped.');
-  }
-
-  // ----------------------------------------------------
-  // INITIALIZATION
-  // ----------------------------------------------------
   window.addEventListener('DOMContentLoaded', () => {
     loadSavedDriverProfile();
-    RealtimeSync.init();
+    connectWebSocket();
     startHardwareGPSTracking();
     setTimeout(() => goTo('screen-login'), 1500);
   });
