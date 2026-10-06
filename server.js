@@ -303,6 +303,6 @@ wss.on('connection', (ws) => {
 
 server.listen(PORT, () => {
   console.log(`====================================================`);
-  console.log(` 🚨 GeoAlert Server running on port ${PORT}`);
+  console.log(` 🚨 AmboAlert Server running on port ${PORT}`);
   console.log(`====================================================`);
 });
