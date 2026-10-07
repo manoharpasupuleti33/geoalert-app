@@ -14,7 +14,72 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// In-Memory Database
+// Database Setup: PostgreSQL via pg (falls back to memory if DATABASE_URL not set)
+const { Pool } = require('pg');
+let pool = null;
+
+if (process.env.DATABASE_URL) {
+  const isInternalUrl = process.env.DATABASE_URL.includes('.render.com') || process.env.DATABASE_URL.includes('@dpg-');
+  pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: isInternalUrl ? false : { rejectUnauthorized: false }
+  });
+
+  pool.connect((err, client, release) => {
+    if (err) {
+      console.error('⚠️ PostgreSQL connection error:', err.message);
+    } else {
+      console.log('✅ Connected to PostgreSQL Database on Render');
+      release();
+      initDb();
+    }
+  });
+} else {
+  console.log('ℹ️ Running in-memory mode (No DATABASE_URL set)');
+}
+
+async function initDb() {
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id VARCHAR(100) PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        phone VARCHAR(50),
+        password VARCHAR(255) NOT NULL,
+        role VARCHAR(50) DEFAULT 'public',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS driver_profiles (
+        user_id VARCHAR(100) PRIMARY KEY,
+        name VARCHAR(255),
+        phone VARCHAR(50),
+        license VARCHAR(100),
+        ambulance_number VARCHAR(100),
+        hospital_name VARCHAR(255),
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    // Pre-seed default test users if not present
+    await pool.query(`
+      INSERT INTO users (id, name, email, phone, password, role)
+      VALUES 
+        ('1', 'Ravi Kumar', 'driver@geoalert.com', '9876543210', 'password123', 'ambulance'),
+        ('2', 'Anita Sharma', 'public@geoalert.com', '9876543211', 'password123', 'public')
+      ON CONFLICT (email) DO NOTHING;
+    `);
+    console.log('✅ Database tables initialized & test users ready');
+  } catch (err) {
+    console.error('⚠️ Error initializing database tables:', err.message);
+  }
+}
+
+// In-Memory Database (Fallback)
 const users = [
   { id: '1', name: 'Ravi Kumar', email: 'driver@geoalert.com', phone: '9876543210', password: 'password123', role: 'ambulance' },
   { id: '2', name: 'Anita Sharma', email: 'public@geoalert.com', phone: '9876543211', password: 'password123', role: 'public' }
@@ -42,31 +107,90 @@ function getDistanceMeters(lat1, lon1, lat2, lon2) {
 app.get('/health', (req, res) => res.send('OK'));
 
 // REST Auth
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
+  if (!email || !password) return res.status(400).json({ error: 'Missing email or password.' });
+
+  try {
+    if (pool) {
+      const result = await pool.query(
+        'SELECT * FROM users WHERE LOWER(email) = LOWER($1) AND password = $2',
+        [email.trim(), password]
+      );
+      if (result.rows.length === 0) {
+        return res.status(401).json({ error: 'Invalid email or password.' });
+      }
+      return res.json({ user: result.rows[0] });
+    }
+  } catch (err) {
+    console.error('DB Login error:', err.message);
+  }
+
+  // Fallback to in-memory
   const user = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
   if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
   res.json({ user });
 });
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   const { name, email, phone, password } = req.body;
   if (!name || !email || !password) return res.status(400).json({ error: 'Missing required fields.' });
 
-  if (users.find(u => u.email.toLowerCase() === email.toLowerCase())) {
+  const cleanEmail = email.trim().toLowerCase();
+
+  try {
+    if (pool) {
+      const existing = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [cleanEmail]);
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ error: 'Email already registered.' });
+      }
+
+      const id = Date.now().toString();
+      const insert = await pool.query(
+        'INSERT INTO users (id, name, email, phone, password, role) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+        [id, name.trim(), cleanEmail, phone ? phone.trim() : '', password, 'public']
+      );
+      return res.status(201).json({ user: insert.rows[0] });
+    }
+  } catch (err) {
+    console.error('DB Register error:', err.message);
+  }
+
+  // Fallback to in-memory
+  if (users.find(u => u.email.toLowerCase() === cleanEmail)) {
     return res.status(409).json({ error: 'Email already registered.' });
   }
 
-  const newUser = { id: Date.now().toString(), name, email, phone: phone || '', password, role: 'public' };
+  const newUser = { id: Date.now().toString(), name: name.trim(), email: cleanEmail, phone: phone || '', password, role: 'public' };
   users.push(newUser);
   res.status(201).json({ user: newUser });
 });
 
 // Driver Profile
-app.post('/api/driver/profile', (req, res) => {
+app.post('/api/driver/profile', async (req, res) => {
   const { userId, name, phone, license, ambulanceNumber, hospitalName } = req.body;
-  const profile = { userId, name, phone, license, ambulanceNumber, hospitalName };
-  driverProfiles.set(userId || 'default', profile);
+  const profileKey = userId || 'default';
+  const profile = { userId: profileKey, name, phone, license, ambulanceNumber, hospitalName };
+
+  try {
+    if (pool) {
+      await pool.query(`
+        INSERT INTO driver_profiles (user_id, name, phone, license, ambulance_number, hospital_name, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        ON CONFLICT (user_id) DO UPDATE SET
+          name = EXCLUDED.name,
+          phone = EXCLUDED.phone,
+          license = EXCLUDED.license,
+          ambulance_number = EXCLUDED.ambulance_number,
+          hospital_name = EXCLUDED.hospital_name,
+          updated_at = CURRENT_TIMESTAMP;
+      `, [profileKey, name, phone, license, ambulanceNumber, hospitalName]);
+    }
+  } catch (err) {
+    console.error('DB Profile error:', err.message);
+  }
+
+  driverProfiles.set(profileKey, profile);
   res.json({ success: true, profile });
 });
 
