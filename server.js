@@ -194,6 +194,112 @@ app.post('/api/driver/profile', async (req, res) => {
   res.json({ success: true, profile });
 });
 
+// Admin Dashboard: View database records directly in browser
+app.get('/admin', async (req, res) => {
+  let userList = [];
+  let driverList = [];
+  let dbStatus = 'In-Memory (Fallback)';
+
+  try {
+    if (pool) {
+      dbStatus = 'PostgreSQL Connected ✅';
+      const uRes = await pool.query('SELECT id, name, email, phone, role, created_at FROM users ORDER BY created_at DESC');
+      userList = uRes.rows;
+      const dRes = await pool.query('SELECT * FROM driver_profiles ORDER BY updated_at DESC');
+      driverList = dRes.rows;
+    } else {
+      userList = users.map(u => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, created_at: 'In-Memory' }));
+      driverProfiles.forEach((v) => driverList.push(v));
+    }
+  } catch (err) {
+    dbStatus = 'Error reading DB: ' + err.message;
+  }
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <title>AmboAlert — Database Viewer</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B1220; color: #E7ECF3; padding: 24px; }
+        h1, h2 { color: #fff; }
+        .badge { background: #17233A; border: 1px solid #35D07F; color: #35D07F; padding: 6px 14px; border-radius: 20px; font-weight: bold; display: inline-block; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; margin-bottom: 30px; background: #121B2E; border-radius: 12px; overflow: hidden; }
+        th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #2A3752; }
+        th { background: #17233A; color: #93A1BE; font-size: 13px; text-transform: uppercase; }
+        tr:hover { background: #1c2b47; }
+        .refresh-btn { background: #FF4757; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; text-decoration: none; }
+      </style>
+    </head>
+    <body>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <div>
+          <h1 style="margin: 0 0 8px 0;">🚑 AmboAlert Database Records</h1>
+          <div class="badge">Status: ${dbStatus}</div>
+        </div>
+        <a href="/admin" class="refresh-btn">🔄 Refresh Data</a>
+      </div>
+
+      <h2>Registered Users (${userList.length})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Role</th>
+            <th>Registered At</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${userList.length === 0 ? '<tr><td colspan="6" style="text-align:center; color:#93A1BE;">No users found</td></tr>' : 
+            userList.map(u => `
+              <tr>
+                <td>${u.id}</td>
+                <td><b>${u.name}</b></td>
+                <td>${u.email}</td>
+                <td>${u.phone || '—'}</td>
+                <td><span style="color:${u.role === 'ambulance' ? '#FF4757' : '#35D07F'}; font-weight:bold;">${u.role}</span></td>
+                <td>${u.created_at}</td>
+              </tr>
+            `).join('')}
+        </tbody>
+      </table>
+
+      <h2>Saved Driver Profiles (${driverList.length})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>User ID</th>
+            <th>Driver Name</th>
+            <th>Phone</th>
+            <th>License</th>
+            <th>Ambulance #</th>
+            <th>Hospital</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${driverList.length === 0 ? '<tr><td colspan="6" style="text-align:center; color:#93A1BE;">No driver profiles found</td></tr>' : 
+            driverList.map(d => `
+              <tr>
+                <td>${d.user_id}</td>
+                <td><b>${d.name || '—'}</b></td>
+                <td>${d.phone || '—'}</td>
+                <td>${d.license || '—'}</td>
+                <td><b>${d.ambulance_number || '—'}</b></td>
+                <td>${d.hospital_name || '—'}</td>
+              </tr>
+            `).join('')}
+        </tbody>
+      </table>
+    </body>
+    </html>
+  `;
+  res.send(html);
+});
+
 // Trip Controls
 app.post('/api/emergency/start', (req, res) => {
   const { ambulanceId = 'AMB-107', destination = 'Govt. General Hospital', lat, lng, radius = 20 } = req.body;
