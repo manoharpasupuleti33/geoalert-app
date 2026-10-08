@@ -268,7 +268,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       🔒 <b>Security Policy:</b> To prevent unauthorized sirens and false alarms, our team verifies all credentials. Access to the Ambulance Dashboard is granted upon admin approval.
     </div>
 
-    <button class="btn btn-primary" onclick="submitDriverVerification()" style="margin-top:auto;">🚀 SUBMIT FOR ADMIN VERIFICATION</button>
+    <button type="button" id="btn-driver-submit" class="btn btn-primary" onclick="submitDriverVerification()" style="margin-top:14px; margin-bottom:20px;">🚀 SUBMIT FOR ADMIN VERIFICATION</button>
   </div>
 
   <!-- DRIVER VERIFICATION PENDING SCREEN -->
@@ -752,6 +752,9 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   async function submitDriverVerification() {
     unlockMobileAudio();
+    const btn = document.querySelector('#screen-driver-verify .btn-primary');
+    if (btn) btn.textContent = '⏳ SUBMITTING...';
+
     const name = (document.getElementById('v-name')?.value || '').trim();
     const phone = (document.getElementById('v-phone')?.value || '').trim();
     const license = (document.getElementById('v-license')?.value || '').trim();
@@ -759,24 +762,53 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     const ambulanceNumber = (document.getElementById('v-amb-num')?.value || '').trim();
     const hospitalName = (document.getElementById('v-hospital')?.value || '').trim();
 
-    if (!name || !license || !aadhar || !ambulanceNumber || !hospitalName) {
-      showToast('Please fill all verification details!');
+    if (!name) {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
+      showToast('⚠️ Please enter your Full Name.');
+      document.getElementById('v-name')?.focus();
+      return;
+    }
+    if (!license) {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
+      showToast('⚠️ Please enter your Driving License #');
+      document.getElementById('v-license')?.focus();
+      return;
+    }
+    if (!aadhar) {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
+      showToast('⚠️ Please enter your Aadhar Card Number');
+      document.getElementById('v-aadhar')?.focus();
+      return;
+    }
+    if (!ambulanceNumber) {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
+      showToast('⚠️ Please enter Ambulance / Vehicle ID');
+      document.getElementById('v-amb-num')?.focus();
+      return;
+    }
+    if (!hospitalName) {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
+      showToast('⚠️ Please enter Affiliated Hospital');
+      document.getElementById('v-hospital')?.focus();
       return;
     }
 
+    const uid = currentUser?.id || ('user_' + Date.now());
+    const uemail = currentUser?.email || 'driver@user.com';
+
     try {
-      showToast('Submitting credentials...');
+      showToast('Sending application to Admin...');
       const res = await fetch('/api/driver/apply-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: currentUser?.id,
-          userEmail: currentUser?.email,
+          userId: uid,
+          userEmail: uemail,
           name, phone, license, aadhar, ambulanceNumber, hospitalName
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) throw new Error(data.error || 'Server rejected application');
 
       document.getElementById('pending-name').textContent = name;
       document.getElementById('pending-license').textContent = license;
@@ -784,10 +816,13 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       document.getElementById('pending-vehicle').textContent = ambulanceNumber;
       document.getElementById('pending-hospital').textContent = hospitalName;
 
-      showToast('Application sent for Admin Review! 🪪');
+      showToast('✅ Application submitted for Admin Review!');
       goTo('screen-driver-pending');
     } catch(err) {
-      showToast(err.message || 'Submission failed');
+      console.error(err);
+      alert('Submission issue: ' + (err.message || 'Please check your connection and try again.'));
+    } finally {
+      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
     }
   }
 
