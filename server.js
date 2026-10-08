@@ -65,6 +65,22 @@ async function initDb() {
       );
     `);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS driver_verifications (
+        user_id VARCHAR(100) PRIMARY KEY,
+        user_email VARCHAR(255),
+        name VARCHAR(255),
+        phone VARCHAR(50),
+        license VARCHAR(100),
+        aadhar VARCHAR(100),
+        ambulance_number VARCHAR(100),
+        hospital_name VARCHAR(255),
+        status VARCHAR(50) DEFAULT 'PENDING',
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        reviewed_at TIMESTAMP
+      );
+    `);
+
     // Pre-seed default test users if not present
     await pool.query(`
       INSERT INTO users (id, name, email, phone, password, role)
@@ -72,6 +88,13 @@ async function initDb() {
         ('1', 'Ravi Kumar', 'driver@geoalert.com', '9876543210', 'password123', 'ambulance'),
         ('2', 'Anita Sharma', 'public@geoalert.com', '9876543211', 'password123', 'public')
       ON CONFLICT (email) DO NOTHING;
+    `);
+
+    // Pre-seed default driver verification as APPROVED for driver@geoalert.com
+    await pool.query(`
+      INSERT INTO driver_verifications (user_id, user_email, name, phone, license, aadhar, ambulance_number, hospital_name, status)
+      VALUES ('1', 'driver@geoalert.com', 'Ravi Kumar', '9876543210', 'DL-0420110012345', '8912-3456-7890', 'AMB-107', 'Govt. General Hospital', 'APPROVED')
+      ON CONFLICT (user_id) DO NOTHING;
     `);
     console.log('✅ Database tables initialized & test users ready');
   } catch (err) {
@@ -86,6 +109,21 @@ const users = [
 ];
 
 let driverProfiles = new Map();
+let driverVerifications = new Map(); // In-memory fallback
+// Pre-seed default driver verification as approved
+driverVerifications.set('1', {
+  userId: '1',
+  userEmail: 'driver@geoalert.com',
+  name: 'Ravi Kumar',
+  phone: '9876543210',
+  license: 'DL-0420110012345',
+  aadhar: '8912-3456-7890',
+  ambulanceNumber: 'AMB-107',
+  hospitalName: 'Govt. General Hospital',
+  status: 'APPROVED',
+  appliedAt: new Date().toISOString()
+});
+
 let activeTrip = null; // { ambulanceId, destination, lat, lng, radius, status }
 const clients = new Map(); // ws -> { role, userId, lat, lng, accuracy, notified, isAlive }
 
@@ -194,10 +232,119 @@ app.post('/api/driver/profile', async (req, res) => {
   res.json({ success: true, profile });
 });
 
+// Driver Verification: Submit documents
+app.post('/api/driver/apply-verification', async (req, res) => {
+  const { userId, userEmail, name, phone, license, aadhar, ambulanceNumber, hospitalName } = req.body;
+  if (!userId || !license || !aadhar || !ambulanceNumber || !hospitalName) {
+    return res.status(400).json({ error: 'Please provide Driving License, Aadhar, Ambulance Vehicle #, and Hospital.' });
+  }
+
+  const application = {
+    userId,
+    userEmail: userEmail || '',
+    name: name || '',
+    phone: phone || '',
+    license: license.trim(),
+    aadhar: aadhar.trim(),
+    ambulanceNumber: ambulanceNumber.trim(),
+    hospitalName: hospitalName.trim(),
+    status: 'PENDING',
+    appliedAt: new Date().toISOString()
+  };
+
+  try {
+    if (pool) {
+      await pool.query(`
+        INSERT INTO driver_verifications (user_id, user_email, name, phone, license, aadhar, ambulance_number, hospital_name, status, applied_at)
+        VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', CURRENT_TIMESTAMP)
+        ON CONFLICT (user_id) DO UPDATE SET
+          user_email = EXCLUDED.user_email,
+          name = EXCLUDED.name,
+          phone = EXCLUDED.phone,
+          license = EXCLUDED.license,
+          aadhar = EXCLUDED.aadhar,
+          ambulance_number = EXCLUDED.ambulance_number,
+          hospital_name = EXCLUDED.hospital_name,
+          status = 'PENDING',
+          applied_at = CURRENT_TIMESTAMP;
+      `, [userId, userEmail, name, phone, license, aadhar, ambulanceNumber, hospitalName]);
+    }
+  } catch (err) {
+    console.error('DB Apply Verification error:', err.message);
+  }
+
+  driverVerifications.set(userId, application);
+  res.json({ success: true, message: 'Application submitted for Admin review!', status: 'PENDING' });
+});
+
+// Driver Verification: Check status
+app.get('/api/driver/verification-status/:userId', async (req, res) => {
+  const { userId } = req.params;
+  try {
+    if (pool) {
+      const result = await pool.query('SELECT * FROM driver_verifications WHERE user_id = $1', [userId]);
+      if (result.rows.length > 0) {
+        return res.json({ status: result.rows[0].status, details: result.rows[0] });
+      }
+    }
+  } catch (err) {
+    console.error('DB Status error:', err.message);
+  }
+
+  const appObj = driverVerifications.get(userId);
+  if (appObj) {
+    return res.json({ status: appObj.status, details: appObj });
+  }
+  return res.json({ status: 'NOT_APPLIED' });
+});
+
+// Admin API: Approve or Reject driver
+app.post('/api/admin/verify-driver', async (req, res) => {
+  const { userId, status } = req.body; // status: 'APPROVED' or 'REJECTED'
+  if (!userId || !['APPROVED', 'REJECTED'].includes(status)) {
+    return res.status(400).json({ error: 'Invalid parameters.' });
+  }
+
+  try {
+    if (pool) {
+      await pool.query('UPDATE driver_verifications SET status = $1, reviewed_at = CURRENT_TIMESTAMP WHERE user_id = $2', [status, userId]);
+      if (status === 'APPROVED') {
+        // Also ensure user role is marked as ambulance and profile is updated
+        await pool.query("UPDATE users SET role = 'ambulance' WHERE id = $1", [userId]);
+        const verif = await pool.query('SELECT * FROM driver_verifications WHERE user_id = $1', [userId]);
+        if (verif.rows.length > 0) {
+          const v = verif.rows[0];
+          await pool.query(`
+            INSERT INTO driver_profiles (user_id, name, phone, license, ambulance_number, hospital_name, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id) DO UPDATE SET
+              name = EXCLUDED.name,
+              phone = EXCLUDED.phone,
+              license = EXCLUDED.license,
+              ambulance_number = EXCLUDED.ambulance_number,
+              hospital_name = EXCLUDED.hospital_name,
+              updated_at = CURRENT_TIMESTAMP;
+          `, [userId, v.name, v.phone, v.license, v.ambulance_number, v.hospital_name]);
+        }
+      }
+    }
+  } catch (err) {
+    console.error('DB Admin Verify error:', err.message);
+  }
+
+  const appObj = driverVerifications.get(userId);
+  if (appObj) {
+    appObj.status = status;
+    driverVerifications.set(userId, appObj);
+  }
+  res.json({ success: true, status });
+});
+
 // Admin Dashboard: View database records directly in browser
 app.get('/admin', async (req, res) => {
   let userList = [];
   let driverList = [];
+  let verifList = [];
   let dbStatus = 'In-Memory (Fallback)';
 
   try {
@@ -207,9 +354,12 @@ app.get('/admin', async (req, res) => {
       userList = uRes.rows;
       const dRes = await pool.query('SELECT * FROM driver_profiles ORDER BY updated_at DESC');
       driverList = dRes.rows;
+      const vRes = await pool.query('SELECT * FROM driver_verifications ORDER BY applied_at DESC');
+      verifList = vRes.rows;
     } else {
       userList = users.map(u => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, created_at: 'In-Memory' }));
       driverProfiles.forEach((v) => driverList.push(v));
+      driverVerifications.forEach((v) => verifList.push(v));
     }
   } catch (err) {
     dbStatus = 'Error reading DB: ' + err.message;
@@ -220,7 +370,7 @@ app.get('/admin', async (req, res) => {
     <html lang="en">
     <head>
       <meta charset="UTF-8">
-      <title>AmboAlert — Database Viewer</title>
+      <title>AmboAlert — Admin & Verification Dashboard</title>
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B1220; color: #E7ECF3; padding: 24px; }
         h1, h2 { color: #fff; }
@@ -229,17 +379,69 @@ app.get('/admin', async (req, res) => {
         th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #2A3752; }
         th { background: #17233A; color: #93A1BE; font-size: 13px; text-transform: uppercase; }
         tr:hover { background: #1c2b47; }
+        .btn-approve { background: #35D07F; color: #0B1220; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 800; cursor: pointer; }
+        .btn-reject { background: #FF4757; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 800; cursor: pointer; margin-left: 6px; }
+        .status-badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+        .status-pending { background: rgba(255,176,32,.2); color: #FFB020; border: 1px solid #FFB020; }
+        .status-approved { background: rgba(53,208,127,.2); color: #35D07F; border: 1px solid #35D07F; }
+        .status-rejected { background: rgba(255,71,87,.2); color: #FF4757; border: 1px solid #FF4757; }
         .refresh-btn { background: #FF4757; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; text-decoration: none; }
       </style>
     </head>
     <body>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
         <div>
-          <h1 style="margin: 0 0 8px 0;">🚑 AmboAlert Database Records</h1>
+          <h1 style="margin: 0 0 8px 0;">🚑 AmboAlert Admin Dashboard</h1>
           <div class="badge">Status: ${dbStatus}</div>
         </div>
         <a href="/admin" class="refresh-btn">🔄 Refresh Data</a>
       </div>
+
+      <h2>🪪 Driver Verification Requests (${verifList.length})</h2>
+      <p style="color: #93A1BE; font-size: 13px; margin-top: -6px;">Review submitted Driving License and Aadhar details. Approve or Reject access to the Ambulance Driver Dashboard.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Driver Name</th>
+            <th>Email / Phone</th>
+            <th>Driving License</th>
+            <th>Aadhar ID</th>
+            <th>Vehicle #</th>
+            <th>Hospital</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${verifList.length === 0 ? '<tr><td colspan="8" style="text-align:center; color:#93A1BE;">No verification requests submitted yet.</td></tr>' : 
+            verifList.map(v => {
+              const uId = v.user_id || v.userId;
+              const status = (v.status || 'PENDING').toUpperCase();
+              let badgeCls = status === 'APPROVED' ? 'status-approved' : (status === 'REJECTED' ? 'status-rejected' : 'status-pending');
+              return `
+              <tr>
+                <td><b>${v.name || '—'}</b></td>
+                <td>${v.user_email || v.userEmail || '—'}<br><small style="color:#93A1BE;">${v.phone || '—'}</small></td>
+                <td><code>${v.license || '—'}</code></td>
+                <td><code>${v.aadhar || '—'}</code></td>
+                <td><b>${v.ambulance_number || v.ambulanceNumber || '—'}</b></td>
+                <td>${v.hospital_name || v.hospitalName || '—'}</td>
+                <td><span class="status-badge ${badgeCls}">${status}</span></td>
+                <td>
+                  ${status === 'PENDING' ? `
+                    <button class="btn-approve" onclick="verifyDriver('${uId}', 'APPROVED')">✅ Approve</button>
+                    <button class="btn-reject" onclick="verifyDriver('${uId}', 'REJECTED')">❌ Reject</button>
+                  ` : `
+                    <button style="background:none; border:1px solid #2A3752; color:#93A1BE; padding:5px 10px; border-radius:6px; cursor:pointer;" onclick="verifyDriver('${uId}', '${status === 'APPROVED' ? 'REJECTED' : 'APPROVED'}')">
+                      Switch to ${status === 'APPROVED' ? 'Reject' : 'Approve'}
+                    </button>
+                  `}
+                </td>
+              </tr>
+              `;
+            }).join('')}
+        </tbody>
+      </table>
 
       <h2>Registered Users (${userList.length})</h2>
       <table>
@@ -268,7 +470,7 @@ app.get('/admin', async (req, res) => {
         </tbody>
       </table>
 
-      <h2>Saved Driver Profiles (${driverList.length})</h2>
+      <h2>Active Driver Profiles (${driverList.length})</h2>
       <table>
         <thead>
           <tr>
@@ -294,6 +496,27 @@ app.get('/admin', async (req, res) => {
             `).join('')}
         </tbody>
       </table>
+
+      <script>
+        async function verifyDriver(userId, status) {
+          if (!confirm('Are you sure you want to ' + status + ' this driver?')) return;
+          try {
+            const res = await fetch('/api/admin/verify-driver', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ userId, status })
+            });
+            const data = await res.json();
+            if (data.success) {
+              window.location.reload();
+            } else {
+              alert(data.error || 'Failed to update status');
+            }
+          } catch(e) {
+            alert(e.message);
+          }
+        }
+      </script>
     </body>
     </html>
   `;

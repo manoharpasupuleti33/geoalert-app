@@ -228,6 +228,78 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     </div>
   </div>
 
+  <!-- DRIVER VERIFICATION APPLICATION (For Users applying to be Drivers) -->
+  <div class="screen" id="screen-driver-verify">
+    <div class="topbar">
+      <button class="icon-btn" onclick="goTo('screen-role')" title="Back to Roles">←</button>
+      <span class="wordmark">DRIVER VERIFICATION</span>
+      <span></span>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <div style="font-size:32px;">🪪</div>
+      <div>
+        <h2 style="margin:0 0 2px; font-size:19px;">Driver Authorization</h2>
+        <p style="color:var(--text-dim); font-size:12px; margin:0;">Submit valid credentials for Admin approval.</p>
+      </div>
+    </div>
+
+    <div class="card" style="padding:16px;">
+      <div class="field"><label>Full Legal Name</label><input type="text" id="v-name" placeholder="Ramesh Reddy"></div>
+      <div class="field"><label>Mobile Number</label><input type="tel" id="v-phone" placeholder="9876543210"></div>
+      <div class="field">
+        <label>Driving License (DL) Number</label>
+        <input type="text" id="v-license" placeholder="DL-0420110012345" style="text-transform:uppercase;">
+      </div>
+      <div class="field">
+        <label>Aadhar Card Number (12 Digits)</label>
+        <input type="text" id="v-aadhar" placeholder="XXXX-XXXX-XXXX" maxlength="14">
+      </div>
+      <div class="field">
+        <label>Ambulance / Vehicle Registration #</label>
+        <input type="text" id="v-amb-num" placeholder="AMB-107 / TS 09 UA 1234" style="text-transform:uppercase;">
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label>Affiliated Hospital / Organization</label>
+        <input type="text" id="v-hospital" placeholder="Apollo / Govt. General Hospital">
+      </div>
+    </div>
+
+    <div style="background:rgba(76,141,255,.12); border:1px solid var(--info); border-radius:12px; padding:12px; margin-bottom:14px; font-size:11.5px; color:var(--text-dim);">
+      🔒 <b>Security Policy:</b> To prevent unauthorized sirens and false alarms, our team verifies all credentials. Access to the Ambulance Dashboard is granted upon admin approval.
+    </div>
+
+    <button class="btn btn-primary" onclick="submitDriverVerification()" style="margin-top:auto;">🚀 SUBMIT FOR ADMIN VERIFICATION</button>
+  </div>
+
+  <!-- DRIVER VERIFICATION PENDING SCREEN -->
+  <div class="screen" id="screen-driver-pending">
+    <div class="topbar">
+      <button class="icon-btn" onclick="goTo('screen-role')" title="Back to Roles">←</button>
+      <span class="wordmark">STATUS REVIEW</span>
+      <span></span>
+    </div>
+    
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;">
+      <div style="font-size:60px; margin-bottom:16px; animation:bounce 1.5s infinite alternate;">⏳</div>
+      <h2 style="margin:0 0 8px; color:var(--warning);">Verification In Progress</h2>
+      <p style="color:var(--text-dim); font-size:13.5px; max-width:300px; margin:0 auto 20px;">
+        Your documents and Driving License are currently being verified by the Admin.
+      </p>
+
+      <div class="card" style="width:100%; text-align:left; font-size:13px; line-height:1.6;">
+        <div><b>Driver Name:</b> <span id="pending-name">—</span></div>
+        <div><b>License #:</b> <span id="pending-license">—</span></div>
+        <div><b>Aadhar ID:</b> <span id="pending-aadhar">—</span></div>
+        <div><b>Vehicle ID:</b> <span id="pending-vehicle">—</span></div>
+        <div><b>Hospital:</b> <span id="pending-hospital">—</span></div>
+        <div style="margin-top:6px; color:var(--warning); font-weight:700;">● Status: PENDING ADMIN APPROVAL</div>
+      </div>
+
+      <button class="btn" style="background:var(--surface-alt); border:1px solid var(--border); color:#fff; margin-bottom:10px;" onclick="checkDriverStatusNow()">🔄 CHECK APPROVAL STATUS</button>
+      <button class="link-btn" onclick="goTo('screen-role')">Return to Mode Selection</button>
+    </div>
+  </div>
+
   <!-- DRIVER PROFILE -->
   <div class="screen" id="screen-driver-profile">
     <div class="topbar">
@@ -626,21 +698,128 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     if (lic) lic.textContent = savedDriverProfile.license || 'Not Provided';
   }
 
-  function handleAmbulanceRoleClick(){
+  async function handleAmbulanceRoleClick(){
     loadSavedDriverProfile();
-    const nameInput = document.getElementById('drv-name');
-    const phoneInput = document.getElementById('drv-phone');
-    const licenseInput = document.getElementById('drv-license');
-    const ambInput = document.getElementById('drv-amb-num');
-    const hospInput = document.getElementById('drv-hospital');
+    unlockMobileAudio();
 
-    if (nameInput) nameInput.value = savedDriverProfile.name || '';
-    if (phoneInput) phoneInput.value = savedDriverProfile.phone || '';
-    if (licenseInput) licenseInput.value = savedDriverProfile.license || '';
-    if (ambInput) ambInput.value = savedDriverProfile.ambulanceNumber || '';
-    if (hospInput) hospInput.value = savedDriverProfile.hospitalName || '';
+    // If pre-seeded demo driver account (id: '1' or driver@geoalert.com), allow direct entry
+    if (currentUser?.email === 'driver@geoalert.com' || currentUser?.role === 'ambulance') {
+      updateDriverDashboardUI();
+      selectRole('ambulance');
+      return;
+    }
 
-    goTo('screen-driver-profile');
+    // Check verification status from server
+    showToast('Checking driver authorization...');
+    try {
+      const res = await fetch(`/api/driver/verification-status/${currentUser?.id || 'guest'}`);
+      const data = await res.json();
+
+      if (data.status === 'APPROVED') {
+        if (data.details) {
+          savedDriverProfile = {
+            name: data.details.name,
+            phone: data.details.phone,
+            license: data.details.license,
+            ambulanceNumber: data.details.ambulance_number || data.details.ambulanceNumber,
+            hospitalName: data.details.hospital_name || data.details.hospitalName
+          };
+          try { localStorage.setItem('geoalert_driver_profile', JSON.stringify(savedDriverProfile)); } catch(e){}
+        }
+        updateDriverDashboardUI();
+        selectRole('ambulance');
+      } else if (data.status === 'PENDING') {
+        const d = data.details || {};
+        document.getElementById('pending-name').textContent = d.name || currentUser?.name || '—';
+        document.getElementById('pending-license').textContent = d.license || '—';
+        document.getElementById('pending-aadhar').textContent = d.aadhar || '—';
+        document.getElementById('pending-vehicle').textContent = d.ambulance_number || d.ambulanceNumber || '—';
+        document.getElementById('pending-hospital').textContent = d.hospital_name || d.hospitalName || '—';
+        goTo('screen-driver-pending');
+      } else {
+        // NOT_APPLIED or REJECTED
+        // Pre-fill name and phone from account
+        const nInput = document.getElementById('v-name');
+        const pInput = document.getElementById('v-phone');
+        if (nInput && currentUser?.name) nInput.value = currentUser.name;
+        if (pInput && currentUser?.phone) pInput.value = currentUser.phone;
+        goTo('screen-driver-verify');
+      }
+    } catch(err) {
+      console.error(err);
+      goTo('screen-driver-verify');
+    }
+  }
+
+  async function submitDriverVerification() {
+    unlockMobileAudio();
+    const name = (document.getElementById('v-name')?.value || '').trim();
+    const phone = (document.getElementById('v-phone')?.value || '').trim();
+    const license = (document.getElementById('v-license')?.value || '').trim();
+    const aadhar = (document.getElementById('v-aadhar')?.value || '').trim();
+    const ambulanceNumber = (document.getElementById('v-amb-num')?.value || '').trim();
+    const hospitalName = (document.getElementById('v-hospital')?.value || '').trim();
+
+    if (!name || !license || !aadhar || !ambulanceNumber || !hospitalName) {
+      showToast('Please fill all verification details!');
+      return;
+    }
+
+    try {
+      showToast('Submitting credentials...');
+      const res = await fetch('/api/driver/apply-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id,
+          userEmail: currentUser?.email,
+          name, phone, license, aadhar, ambulanceNumber, hospitalName
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+
+      document.getElementById('pending-name').textContent = name;
+      document.getElementById('pending-license').textContent = license;
+      document.getElementById('pending-aadhar').textContent = aadhar;
+      document.getElementById('pending-vehicle').textContent = ambulanceNumber;
+      document.getElementById('pending-hospital').textContent = hospitalName;
+
+      showToast('Application sent for Admin Review! 🪪');
+      goTo('screen-driver-pending');
+    } catch(err) {
+      showToast(err.message || 'Submission failed');
+    }
+  }
+
+  async function checkDriverStatusNow() {
+    showToast('Checking approval with Admin...');
+    try {
+      const res = await fetch(`/api/driver/verification-status/${currentUser?.id || 'guest'}`);
+      const data = await res.json();
+      if (data.status === 'APPROVED') {
+        showToast('🎉 Verification Approved by Admin!');
+        if (data.details) {
+          savedDriverProfile = {
+            name: data.details.name,
+            phone: data.details.phone,
+            license: data.details.license,
+            ambulanceNumber: data.details.ambulance_number || data.details.ambulanceNumber,
+            hospitalName: data.details.hospital_name || data.details.hospitalName
+          };
+          try { localStorage.setItem('geoalert_driver_profile', JSON.stringify(savedDriverProfile)); } catch(e){}
+        }
+        updateDriverDashboardUI();
+        selectRole('ambulance');
+      } else if (data.status === 'REJECTED') {
+        showToast('❌ Application rejected. Please re-submit.');
+        goTo('screen-driver-verify');
+      } else {
+        showToast('⏳ Still pending review by Admin.');
+      }
+    } catch(err) {
+      showToast('Error checking status');
+    }
   }
 
   function openDriverProfileEdit(){
