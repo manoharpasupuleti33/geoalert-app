@@ -702,10 +702,9 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     loadSavedDriverProfile();
     unlockMobileAudio();
 
-    // If pre-seeded demo driver account (id: '1' or driver@geoalert.com), allow direct entry
-    if (currentUser?.email === 'driver@geoalert.com' || currentUser?.role === 'ambulance') {
-      updateDriverDashboardUI();
-      selectRole('ambulance');
+    if (!currentUser) {
+      showToast('Please log in first.');
+      goTo('screen-login');
       return;
     }
 

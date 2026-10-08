@@ -12,7 +12,16 @@ const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  etag: false,
+  setHeaders: (res, path) => {
+    if (path.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+  }
+}));
 
 // Database Setup: PostgreSQL via pg (falls back to memory if DATABASE_URL not set)
 const { Pool } = require('pg');
@@ -85,16 +94,9 @@ async function initDb() {
     await pool.query(`
       INSERT INTO users (id, name, email, phone, password, role)
       VALUES 
-        ('1', 'Ravi Kumar', 'driver@geoalert.com', '9876543210', 'password123', 'ambulance'),
+        ('1', 'Ravi Kumar', 'driver@geoalert.com', '9876543210', 'password123', 'public'),
         ('2', 'Anita Sharma', 'public@geoalert.com', '9876543211', 'password123', 'public')
       ON CONFLICT (email) DO NOTHING;
-    `);
-
-    // Pre-seed default driver verification as APPROVED for driver@geoalert.com
-    await pool.query(`
-      INSERT INTO driver_verifications (user_id, user_email, name, phone, license, aadhar, ambulance_number, hospital_name, status)
-      VALUES ('1', 'driver@geoalert.com', 'Ravi Kumar', '9876543210', 'DL-0420110012345', '8912-3456-7890', 'AMB-107', 'Govt. General Hospital', 'APPROVED')
-      ON CONFLICT (user_id) DO NOTHING;
     `);
     console.log('✅ Database tables initialized & test users ready');
   } catch (err) {
@@ -104,25 +106,12 @@ async function initDb() {
 
 // In-Memory Database (Fallback)
 const users = [
-  { id: '1', name: 'Ravi Kumar', email: 'driver@geoalert.com', phone: '9876543210', password: 'password123', role: 'ambulance' },
+  { id: '1', name: 'Ravi Kumar', email: 'driver@geoalert.com', phone: '9876543210', password: 'password123', role: 'public' },
   { id: '2', name: 'Anita Sharma', email: 'public@geoalert.com', phone: '9876543211', password: 'password123', role: 'public' }
 ];
 
 let driverProfiles = new Map();
 let driverVerifications = new Map(); // In-memory fallback
-// Pre-seed default driver verification as approved
-driverVerifications.set('1', {
-  userId: '1',
-  userEmail: 'driver@geoalert.com',
-  name: 'Ravi Kumar',
-  phone: '9876543210',
-  license: 'DL-0420110012345',
-  aadhar: '8912-3456-7890',
-  ambulanceNumber: 'AMB-107',
-  hospitalName: 'Govt. General Hospital',
-  status: 'APPROVED',
-  appliedAt: new Date().toISOString()
-});
 
 let activeTrip = null; // { ambulanceId, destination, lat, lng, radius, status }
 const clients = new Map(); // ws -> { role, userId, lat, lng, accuracy, notified, isAlive }
