@@ -116,6 +116,11 @@
 
   #toast{position:absolute; left:20px; right:20px; bottom:20px; background:#1e293b; color:#fff; padding:12px; border-radius:10px; font-size:13px; text-align:center; opacity:0; transition:opacity .2s; z-index:99;}
   #toast.show{opacity:1;}
+
+  @keyframes modalPulse {
+    from { box-shadow: 0 0 15px rgba(255,71,87,0.4); transform: scale(0.99); }
+    to { box-shadow: 0 0 45px rgba(255,71,87,0.95); transform: scale(1.01); }
+  }
 </style>
 </head>
 <body>
@@ -419,6 +424,26 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     </div>
   </div>
 
+  <!-- GLOBAL EMERGENCY POP-UP MODAL (Pops up on ANY screen when an ambulance is near) -->
+  <div id="emergency-popup-modal" style="display:none; position:fixed; inset:0; background:rgba(11,18,32,0.85); backdrop-filter:blur(6px); z-index:9999; align-items:center; justify-content:center; padding:20px;">
+    <div style="background:#121B2E; border:3px solid #FF4757; border-radius:22px; max-width:380px; width:100%; padding:24px 20px; text-align:center; animation:modalPulse 0.8s infinite alternate; box-sizing:border-box;">
+      <div style="font-size:52px; animation:bounce 0.5s infinite alternate; margin-bottom:4px;">🚨</div>
+      <h2 style="color:#FF4757; margin:6px 0 4px; font-size:22px; font-family:'Space Grotesk',sans-serif; letter-spacing:0.5px;">AMBULANCE NEARBY!</h2>
+      <div style="background:#FF4757; color:#fff; font-weight:800; padding:8px 20px; border-radius:999px; display:inline-block; margin:8px 0 14px; font-size:16px; letter-spacing:0.5px; box-shadow:0 4px 15px rgba(255,71,87,0.5);" id="popup-distance-badge">
+        15 METERS AWAY
+      </div>
+      <p style="font-size:13.5px; color:#E7ECF3; margin:0 0 14px; line-height:1.5;">
+        Ambulance <b id="popup-amb-id" style="color:#FF4757;">AMB-107</b> is approaching en route to <b id="popup-hospital-id">Hospital</b>.
+      </p>
+      <div style="background:rgba(255,71,87,0.15); border:1px solid #FF4757; border-radius:12px; padding:10px; font-size:12px; font-weight:700; color:#FFB020; margin-bottom:18px;">
+        ⚠️ PULL OVER & CLEAR THE ROAD IMMEDIATELY!
+      </div>
+      <button class="btn btn-safe" onclick="dismissEmergencyPopup()" style="width:100%; padding:14px; font-size:15px; font-weight:800; border-radius:14px;">
+        ✅ I HAVE GIVEN WAY (DISMISS)
+      </button>
+    </div>
+  </div>
+
   <div id="toast"></div>
 </div>
 
@@ -610,9 +635,17 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
-      currentRole = null; // Reset role
+      // Permanently remember user login
+      try { localStorage.setItem('amboalert_user', JSON.stringify(currentUser)); } catch(e){}
+
+      // Default to public listener so user casually receives alerts anywhere on dashboard
+      currentRole = 'public';
+      try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
+
       loadSavedDriverProfile();
       startHardwareGPSTracking();
+      registerClientRole();
+      requestNotificationPermission();
       goTo('screen-role');
     } catch(err){ showToast(err.message); }
   }
@@ -638,8 +671,15 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
-      currentRole = null;
+      // Permanently remember user login
+      try { localStorage.setItem('amboalert_user', JSON.stringify(currentUser)); } catch(e){}
+
+      currentRole = 'public';
+      try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
+
       startHardwareGPSTracking();
+      registerClientRole();
+      requestNotificationPermission();
       showToast('Account created successfully!');
       goTo('screen-role');
     } catch(err) { showToast(err.message); }
@@ -647,8 +687,13 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   function logout(){
     stopAmbulanceSiren();
+    hideEmergencyPopup();
     currentRole = null;
     currentUser = null;
+    try {
+      localStorage.removeItem('amboalert_user');
+      localStorage.removeItem('amboalert_role');
+    } catch(e){}
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
     }
@@ -660,20 +705,20 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   function exitAmbulanceToRole(){
     if (isTripActive) endTrip();
-    currentRole = null;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
-    }
+    // Return to public listener so they can casually receive alerts while picking roles
+    currentRole = 'public';
+    try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
+    registerClientRole();
     goTo('screen-role');
   }
 
-  // FIX: Unregister immediately when leaving Citizen mode
+  // Unregister public dashboard screen, but keep listening on role screen
   function exitPublicToRole(){
     stopAmbulanceSiren();
-    currentRole = null;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
-    }
+    hideEmergencyPopup();
+    currentRole = 'public';
+    try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
+    registerClientRole();
     goTo('screen-role');
   }
 
@@ -905,6 +950,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
       if (data.type === 'AMBULANCE_TRIP_STOPPED') {
         stopAmbulanceSiren();
+        hideEmergencyPopup();
         isAcknowledgedForTrip = false;
         if (currentRole === 'public') {
           document.getElementById('public-alert').style.display = 'none';
@@ -921,10 +967,10 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         }
       }
 
-      // CITIZEN RADAR FEED: ONLY update if citizen screen is actively open!
+      // CITIZEN RADAR FEED: Update when citizen screen is open
       if (data.type === 'LIVE_RADAR_UPDATE') {
         const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
-        if (currentRole === 'public' && isCitizenScreenOpen) {
+        if (currentRole !== 'ambulance' && isCitizenScreenOpen) {
           const rText = document.getElementById('radar-distance-text');
           const rHint = document.getElementById('radar-hint');
           if (rText) rText.textContent = `${data.meters} Meters Away`;
@@ -940,21 +986,33 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         }
       }
 
-      // STRICT ALARM TRIGGER: ONLY trigger if phone is actively on the Citizen Monitor screen!
+      // ALERT TRIGGER: Alert EVERY user who is NOT an ambulance driver!
+      // Triggers casually whether the user is picking roles or on citizen screen
       if (data.type === 'GEOFENCE_ALERT_TRIGGER') {
-        const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
-        if (currentRole === 'public' && isCitizenScreenOpen && !isAcknowledgedForTrip) {
+        if (currentRole !== 'ambulance' && !isAcknowledgedForTrip) {
           startAmbulanceSiren();
-          document.getElementById('public-idle').style.display = 'none';
-          document.getElementById('public-alert').style.display = 'flex';
-          document.getElementById('alert-distance-badge').textContent = `${data.meters} METERS AWAY`;
-          document.getElementById('alert-amb-id').textContent = data.ambulanceId || 'AMB-107';
-          document.getElementById('alert-hospital-id').textContent = data.destination || 'Govt. General Hospital';
+
+          // 1. Show Pop-up Alert Notification Modal on top of ANY screen
+          showEmergencyPopup(data.meters, data.ambulanceId, data.destination);
+
+          // 2. Fire Device / Browser System Notification
+          triggerSystemNotification(data.meters, data.ambulanceId, data.destination);
+
+          // 3. Update Citizen Monitor Screen if open
+          const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
+          if (isCitizenScreenOpen) {
+            document.getElementById('public-idle').style.display = 'none';
+            document.getElementById('public-alert').style.display = 'flex';
+            document.getElementById('alert-distance-badge').textContent = `${data.meters} METERS AWAY`;
+            document.getElementById('alert-amb-id').textContent = data.ambulanceId || 'AMB-107';
+            document.getElementById('alert-hospital-id').textContent = data.destination || 'Govt. General Hospital';
+          }
         }
       }
 
       if (data.type === 'AMBULANCE_OUT_OF_RANGE') {
         stopAmbulanceSiren();
+        hideEmergencyPopup();
         isAcknowledgedForTrip = false;
         const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
         if (currentRole === 'public' && isCitizenScreenOpen) {
@@ -993,6 +1051,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   function selectRole(role){
     currentRole = role;
+    try { localStorage.setItem('amboalert_role', role); } catch(e){}
     startHardwareGPSTracking();
     registerClientRole();
     if (role === 'ambulance') {
@@ -1073,6 +1132,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   function handleDone(){
     stopAmbulanceSiren();
+    hideEmergencyPopup();
     isAcknowledgedForTrip = true;
 
     document.getElementById('public-alert').style.display = 'none';
@@ -1086,11 +1146,81 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     showToast('Siren stopped. Thank you for clearing the lane!');
   }
 
+  function dismissEmergencyPopup() {
+    handleDone();
+  }
+
+  function showEmergencyPopup(meters, ambId, destination) {
+    const modal = document.getElementById('emergency-popup-modal');
+    if (!modal) return;
+    const badge = document.getElementById('popup-distance-badge');
+    const amb = document.getElementById('popup-amb-id');
+    const hosp = document.getElementById('popup-hospital-id');
+    if (badge) badge.textContent = `${meters} METERS AWAY`;
+    if (amb) amb.textContent = ambId || 'AMB-107';
+    if (hosp) hosp.textContent = destination || 'Govt. General Hospital';
+    modal.style.display = 'flex';
+  }
+
+  function hideEmergencyPopup() {
+    const modal = document.getElementById('emergency-popup-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function requestNotificationPermission() {
+    try {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+    } catch(e) {}
+  }
+
+  function triggerSystemNotification(meters, ambId, destination) {
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification("🚨 EMERGENCY: Ambulance Approaching!", {
+          body: `Ambulance ${ambId || 'AMB-107'} is ${meters}m away en route to ${destination || 'Hospital'}. Please clear the corridor!`,
+          icon: '/manifest.json',
+          tag: 'amboalert-emergency',
+          renotify: true
+        });
+      }
+    } catch(e) {}
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     loadSavedDriverProfile();
     connectWebSocket();
-    startHardwareGPSTracking();
-    setTimeout(() => goTo('screen-login'), 1500);
+    requestNotificationPermission();
+
+    // Check for saved user session (Persistent Auto-login)
+    const savedUser = localStorage.getItem('amboalert_user');
+    if (savedUser) {
+      try {
+        currentUser = JSON.parse(savedUser);
+      } catch(e) {
+        currentUser = null;
+      }
+    }
+
+    const savedRole = localStorage.getItem('amboalert_role');
+
+    if (currentUser) {
+      startHardwareGPSTracking();
+      if (savedRole === 'ambulance') {
+        currentRole = 'ambulance';
+        updateDriverDashboardUI();
+        registerClientRole();
+        setTimeout(() => goTo('screen-ambulance'), 1200);
+      } else {
+        // Default to public listening mode so casual users always receive alerts
+        currentRole = 'public';
+        registerClientRole();
+        setTimeout(() => goTo('screen-role'), 1200);
+      }
+    } else {
+      setTimeout(() => goTo('screen-login'), 1200);
+    }
   });
 </script>
 </body>

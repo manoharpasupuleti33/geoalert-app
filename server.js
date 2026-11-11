@@ -245,7 +245,7 @@ app.post('/api/driver/apply-verification', async (req, res) => {
     if (pool) {
       await pool.query(`
         INSERT INTO driver_verifications (user_id, user_email, name, phone, license, aadhar, ambulance_number, hospital_name, status, applied_at)
-        VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING', CURRENT_TIMESTAMP)
         ON CONFLICT (user_id) DO UPDATE SET
           user_email = EXCLUDED.user_email,
           name = EXCLUDED.name,
@@ -565,8 +565,9 @@ function checkGeofence() {
   let citizenFound = false;
 
   clients.forEach((clientInfo, clientWs) => {
-    // STRICT CHECK: Must be actively in 'public' role
-    if (clientInfo.role === 'public' && clientInfo.lat != null && clientInfo.lng != null) {
+    // Deliver alert to all non-ambulance clients (citizens and users selecting roles)
+    const isCitizenOrListener = clientInfo.role !== 'ambulance' && clientInfo.role !== 'none';
+    if (isCitizenOrListener && clientInfo.lat != null && clientInfo.lng != null) {
       const distance = getDistanceMeters(activeTrip.lat, activeTrip.lng, clientInfo.lat, clientInfo.lng);
       if (distance == null) return;
 
