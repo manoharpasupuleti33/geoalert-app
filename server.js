@@ -514,7 +514,7 @@ app.get('/admin', async (req, res) => {
 
 // Trip Controls
 app.post('/api/emergency/start', (req, res) => {
-  const { ambulanceId = 'AMB-107', destination = 'Govt. General Hospital', lat, lng, radius = 20 } = req.body;
+  const { ambulanceId = 'AMB-107', destination = 'Govt. General Hospital', lat, lng, radius = 20, accuracy = 40 } = req.body;
   
   activeTrip = {
     ambulanceId,
@@ -522,6 +522,7 @@ app.post('/api/emergency/start', (req, res) => {
     lat: lat != null ? Number(lat) : null,
     lng: lng != null ? Number(lng) : null,
     radius: Number(radius) || 20,
+    driverAccuracy: Number(accuracy) || 40,
     status: 'ACTIVE'
   };
 
@@ -550,36 +551,47 @@ function broadcast(msgObj) {
   });
 }
 
-// Accuracy-aware Geofence Engine
-// Key fix: when GPS accuracy is ±30m on each device, two devices "beside each other"
-// can still measure 30-60m apart. We expand the effective threshold by the combined
-// GPS error of BOTH devices to fire the alert at the correct time.
+// Precision & Accuracy-Aware Geofence Engine
+// Real-world mobile GPS sensors have an error radius (typically ±15m to ±50m).
+// When two phones are side by side in a room or street, their reported coordinates
+// can measure 40-80m apart due to satellite jitter.
+// We use a spatial confidence interval + dynamic accuracy buffer so nearby devices
+// trigger alerts reliably while preventing false positives from distant ambulances.
 function checkGeofence() {
   if (!activeTrip || activeTrip.lat == null || activeTrip.lng == null) return;
 
   const baseThresholdMeters = activeTrip.radius || 20;
-  // Driver's GPS accuracy (default 50m if unknown)
-  const driverAccuracy = activeTrip.driverAccuracy != null ? activeTrip.driverAccuracy : 50;
+  // Driver's GPS accuracy (default 40m if unknown)
+  const driverAccuracy = activeTrip.driverAccuracy != null ? activeTrip.driverAccuracy : 40;
 
   let nearestCitizenDistance = 999999;
   let citizenFound = false;
 
   clients.forEach((clientInfo, clientWs) => {
-    // Deliver alert to all non-ambulance clients (citizens and users selecting roles)
-    const isCitizenOrListener = clientInfo.role !== 'ambulance' && clientInfo.role !== 'none';
+    // Deliver alert to all non-ambulance clients (every user is a public listener by default)
+    const isCitizenOrListener = clientInfo.role !== 'ambulance';
     if (isCitizenOrListener && clientInfo.lat != null && clientInfo.lng != null) {
       const distance = getDistanceMeters(activeTrip.lat, activeTrip.lng, clientInfo.lat, clientInfo.lng);
       if (distance == null) return;
 
       const roundedMeters = Math.max(1, Math.round(distance));
 
-      // Accuracy-aware effective threshold:
-      // Expand by citizen's GPS accuracy + driver's GPS accuracy (capped at 50m combined)
-      const citizenAccuracy = clientInfo.accuracy != null ? clientInfo.accuracy : 50;
-      const accuracyBuffer = Math.min(citizenAccuracy + driverAccuracy, 50); // max 50m buffer
+      const citizenAccuracy = clientInfo.accuracy != null ? clientInfo.accuracy : 40;
+      
+      // Clean accuracies (clamp to reject extreme cell-tower jumps while honoring real hardware GPS)
+      const cleanDriverAcc = Math.min(Math.max(5, driverAccuracy), 80);
+      const cleanCitizenAcc = Math.min(Math.max(5, citizenAccuracy), 80);
+      const totalUncertainty = cleanDriverAcc + cleanCitizenAcc;
+
+      // Minimum probable physical distance between the two phones (spatial confidence interval):
+      const minProbableDistance = Math.max(0, roundedMeters - (totalUncertainty * 0.75));
+
+      // Dynamic effective threshold: base threshold + uncertainty buffer
+      const accuracyBuffer = Math.min(totalUncertainty, 100);
       const effectiveThreshold = baseThresholdMeters + accuracyBuffer;
 
-      const isInside = roundedMeters <= effectiveThreshold;
+      // Alert triggers if measured distance is within effectiveThreshold OR minProbableDistance is within baseThreshold
+      const isInside = (roundedMeters <= effectiveThreshold) || (minProbableDistance <= baseThresholdMeters);
 
       if (roundedMeters < nearestCitizenDistance) {
         nearestCitizenDistance = roundedMeters;
@@ -592,7 +604,8 @@ function checkGeofence() {
             type: 'LIVE_RADAR_UPDATE',
             meters: roundedMeters,
             threshold: baseThresholdMeters,
-            effectiveThreshold,
+            effectiveThreshold: Math.round(effectiveThreshold),
+            minProbableDistance: Math.round(minProbableDistance),
             isInside,
             ambulanceId: activeTrip.ambulanceId,
             destination: activeTrip.destination
@@ -610,7 +623,8 @@ function checkGeofence() {
                 ambulanceId: activeTrip.ambulanceId,
                 destination: activeTrip.destination,
                 meters: roundedMeters,
-                threshold: baseThresholdMeters
+                threshold: baseThresholdMeters,
+                effectiveThreshold: Math.round(effectiveThreshold)
               }));
             } catch (e) {}
           }
@@ -662,8 +676,8 @@ wss.on('close', () => clearInterval(heartbeatInterval));
 
 // WebSocket
 wss.on('connection', (ws) => {
-  // By default, every new connection starts as 'none' (NO ALERTS)
-  clients.set(ws, { role: 'none', lat: null, lng: null, accuracy: 50, notified: false, isAlive: true });
+  // BY DEFAULT: Every user/device connects as 'public' listener (receives alerts)
+  clients.set(ws, { role: 'public', lat: null, lng: null, accuracy: 40, notified: false, isAlive: true });
 
   ws.on('pong', () => {
     const client = clients.get(ws);
@@ -678,10 +692,10 @@ wss.on('connection', (ws) => {
 
       if (data.type === 'HEARTBEAT') return;
 
-      // When user enters a role screen
+      // When user enters a role screen or registers client state
       if (data.type === 'REGISTER_CLIENT') {
         if (client) {
-          client.role = data.role || 'none';
+          client.role = data.role || 'public';
           client.userId = data.userId;
           if (data.lat != null && data.lng != null) {
             client.lat = Number(data.lat);
@@ -691,10 +705,10 @@ wss.on('connection', (ws) => {
         checkGeofence();
       }
 
-      // FIX: When user leaves a role or logs out, immediately detach from alerts
+      // Revert to public role when leaving or unregistering
       if (data.type === 'UNREGISTER_ROLE') {
         if (client) {
-          client.role = 'none';
+          client.role = 'public';
           client.notified = false;
         }
       }
@@ -703,7 +717,7 @@ wss.on('connection', (ws) => {
         if (client && data.lat != null && data.lng != null) {
           client.lat = Number(data.lat);
           client.lng = Number(data.lng);
-          // Store device GPS accuracy (meters). Default 50 if not provided.
+          // Store device GPS accuracy (meters). Default 40 if not provided.
           if (data.accuracy != null) client.accuracy = Number(data.accuracy);
         }
 
@@ -723,6 +737,7 @@ wss.on('connection', (ws) => {
           lat: data.lat != null ? Number(data.lat) : null,
           lng: data.lng != null ? Number(data.lng) : null,
           radius: Number(data.radius) || 20,
+          driverAccuracy: data.accuracy != null ? Number(data.accuracy) : (client && client.accuracy != null ? client.accuracy : 40),
           status: 'ACTIVE'
         };
         broadcast({ type: 'AMBULANCE_TRIP_STARTED', trip: activeTrip });

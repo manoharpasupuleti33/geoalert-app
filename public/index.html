@@ -214,7 +214,20 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     </div>
 
     <h2 style="margin:4px 0 4px;">Choose Mode</h2>
-    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Alerts only trigger after selecting Citizen mode.</p>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:14px;">Every user is active as a Public Citizen by default. Emergency alerts trigger automatically.</p>
+
+    <!-- LIVE ACTIVE PUBLIC CITIZEN CARD ON DASHBOARD -->
+    <div style="background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:12px 14px; margin-bottom:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="width:8px; height:8px; border-radius:50%; background:var(--safe); display:inline-block; box-shadow:0 0 8px var(--safe);"></span>
+          <b style="font-size:13px; color:#fff;">Status: Active Public Citizen</b>
+        </div>
+        <span class="gps-badge" id="role-gps-badge" style="font-size:11px;">🛰 GPS Searching...</span>
+      </div>
+      <div id="role-gps-text" style="font-size:11.5px; color:var(--text-dim);">📍 Location: Acquiring satellite lock...</div>
+      <div id="role-radar-text" style="font-size:11.5px; color:var(--info); font-weight:700; margin-top:3px;">● Ready & Listening for nearby sirens</div>
+    </div>
 
     <div class="role-card" onclick="handleAmbulanceRoleClick()">
       <div style="font-size:32px;">🚑</div>
@@ -449,7 +462,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
 <script>
   let currentUser = null;
-  let currentRole = null; // Strictly null on startup!
+  let currentRole = 'public'; // BY DEFAULT, EVERY USER IS A PUBLIC CITIZEN LISTENER!
   let ws = null;
   let isTripActive = false;
   let isAcknowledgedForTrip = false;
@@ -550,35 +563,50 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
   }
 
   // Stores latest GPS accuracy so server can use it for smarter thresholds
-  let myGpsAccuracy = 50;
+  let myGpsAccuracy = 40;
 
   function startHardwareGPSTracking() {
-    if (!('geolocation' in navigator)) return;
+    if (!('geolocation' in navigator)) {
+      showToast('⚠️ Geolocation not supported by this browser');
+      return;
+    }
 
-    // maximumAge:0 forces fresh hardware GPS every call — never use cached
-    const options = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
+    const highAccOptions = { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 };
+    const fallbackOptions = { enableHighAccuracy: false, maximumAge: 15000, timeout: 10000 };
 
     const updateCoords = (pos) => {
+      if (!pos || !pos.coords) return;
       myRealLocation.lat = pos.coords.latitude;
       myRealLocation.lng = pos.coords.longitude;
-      myGpsAccuracy = Math.round(pos.coords.accuracy);
+      myGpsAccuracy = Math.round(pos.coords.accuracy || 30);
       const acc = myGpsAccuracy;
 
       const warnBanner = document.getElementById('perm-warning-banner');
-      if (acc > 50) {
+      if (acc > 70) {
         if (warnBanner) {
           warnBanner.style.display = 'block';
-          warnBanner.textContent = `⚠️ Low GPS accuracy (±${acc}m). Enable 'Precise Location' in Settings!`;
+          warnBanner.textContent = `⚠️ Low GPS accuracy (±${acc}m). Turn ON 'Precise Location' in settings!`;
         }
       } else {
         if (warnBanner) warnBanner.style.display = 'none';
       }
 
+      // Update all status badges across screens
       const dBadge = document.getElementById('driver-gps-badge');
       if (dBadge) dBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
 
       const cBadge = document.getElementById('citizen-gps-badge');
       if (cBadge) cBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
+
+      const rBadge = document.getElementById('role-gps-badge');
+      if (rBadge) {
+        rBadge.textContent = `🛰 GPS Active (±${acc}m)`;
+        rBadge.style.color = 'var(--safe)';
+        rBadge.style.borderColor = 'var(--safe)';
+      }
+
+      const rTxt = document.getElementById('role-gps-text');
+      if (rTxt) rTxt.textContent = `📍 Live: ${myRealLocation.lat.toFixed(5)}, ${myRealLocation.lng.toFixed(5)} (±${acc}m)`;
 
       const cTxt = document.getElementById('citizen-coords-text');
       if (cTxt) cTxt.textContent = `Live: ${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)} ±${acc}m`;
@@ -588,8 +616,8 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)}`;
       }
 
-      // Push location to server on EVERY GPS update (with accuracy so server can compensate)
-      if (ws && ws.readyState === WebSocket.OPEN && currentRole) {
+      // Push location to server on EVERY GPS update
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'LOCATION_UPDATE',
           lat: myRealLocation.lat,
@@ -599,17 +627,30 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       }
     };
 
-    // Immediate one-shot for fastest possible first fix
-    navigator.geolocation.getCurrentPosition(updateCoords, (e) => console.warn(e), options);
-    // Continuous watch for every movement
-    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = navigator.geolocation.watchPosition(updateCoords, (e) => console.warn(e), options);
+    const handleGpsError = (err) => {
+      console.warn('GPS High-accuracy timeout or error:', err);
+      // Fallback to standard network-assisted geolocation so position is never stuck at null
+      navigator.geolocation.getCurrentPosition(updateCoords, (e) => {
+        console.error('All GPS attempts failed:', e);
+        const warnBanner = document.getElementById('perm-warning-banner');
+        if (warnBanner) {
+          warnBanner.style.display = 'block';
+          warnBanner.textContent = `⚠️ Location permission required for ambulance proximity alerts!`;
+        }
+      }, fallbackOptions);
+    };
 
-    // Force-push location every 2s even if watchPosition hasn't fired yet
-    // Critical fix: some Android/iOS devices have slow watchPosition intervals
+    // Immediate fast fix
+    navigator.geolocation.getCurrentPosition(updateCoords, handleGpsError, highAccOptions);
+
+    // Continuous watch for movement
+    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = navigator.geolocation.watchPosition(updateCoords, handleGpsError, highAccOptions);
+
+    // Force-push location every 2s to guarantee continuous real-time geofence checks
     if (window._gpsForceInterval) clearInterval(window._gpsForceInterval);
     window._gpsForceInterval = setInterval(() => {
-      if (myRealLocation.lat != null && ws && ws.readyState === WebSocket.OPEN && currentRole) {
+      if (myRealLocation.lat != null && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'LOCATION_UPDATE',
           lat: myRealLocation.lat,
@@ -688,16 +729,13 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
   function logout(){
     stopAmbulanceSiren();
     hideEmergencyPopup();
-    currentRole = null;
+    currentRole = 'public'; // Remains a public citizen listener by default
     currentUser = null;
     try {
       localStorage.removeItem('amboalert_user');
       localStorage.removeItem('amboalert_role');
     } catch(e){}
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'UNREGISTER_ROLE' }));
-    }
-    if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+    registerClientRole();
     isTripActive = false;
     showToast('Logged out successfully.');
     goTo('screen-login');
@@ -942,7 +980,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     ws.onopen = () => {
       const conn = document.getElementById('conn-status');
       if (conn) { conn.textContent = 'LIVE'; conn.style.color = 'var(--safe)'; conn.style.borderColor = 'var(--safe)'; }
-      if (currentUser && currentRole) registerClientRole();
+      registerClientRole();
     };
 
     ws.onmessage = (event) => {
@@ -952,6 +990,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         stopAmbulanceSiren();
         hideEmergencyPopup();
         isAcknowledgedForTrip = false;
+        const roleRadar = document.getElementById('role-radar-text');
+        if (roleRadar) {
+          roleRadar.textContent = '● Ready & Listening for nearby sirens';
+          roleRadar.style.color = 'var(--info)';
+        }
         if (currentRole === 'public') {
           document.getElementById('public-alert').style.display = 'none';
           document.getElementById('public-idle').style.display = 'flex';
@@ -967,15 +1010,22 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         }
       }
 
-      // CITIZEN RADAR FEED: Update when citizen screen is open
+      // CITIZEN RADAR FEED: Update when citizen or role screen is open
       if (data.type === 'LIVE_RADAR_UPDATE') {
         const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
-        if (currentRole !== 'ambulance' && isCitizenScreenOpen) {
-          const rText = document.getElementById('radar-distance-text');
-          const rHint = document.getElementById('radar-hint');
-          if (rText) rText.textContent = `${data.meters} Meters Away`;
-          const effectiveThr = data.effectiveThreshold || data.threshold;
-          if (rHint) rHint.textContent = `Alert triggers at ≤ ${data.threshold}m (effective: ${Math.round(effectiveThr)}m with GPS correction)`;
+        if (currentRole !== 'ambulance') {
+          const roleRadar = document.getElementById('role-radar-text');
+          if (roleRadar) {
+            roleRadar.textContent = `🚨 Ambulance is ${data.meters}m away (threshold: ${data.threshold}m)`;
+            roleRadar.style.color = 'var(--emergency)';
+          }
+          if (isCitizenScreenOpen) {
+            const rText = document.getElementById('radar-distance-text');
+            const rHint = document.getElementById('radar-hint');
+            if (rText) rText.textContent = `${data.meters} Meters Away`;
+            const effectiveThr = data.effectiveThreshold || data.threshold;
+            if (rHint) rHint.textContent = `Alert triggers at ≤ ${data.threshold}m (effective: ${Math.round(effectiveThr)}m with GPS correction)`;
+          }
         }
       }
 
@@ -1014,6 +1064,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         stopAmbulanceSiren();
         hideEmergencyPopup();
         isAcknowledgedForTrip = false;
+        const roleRadar = document.getElementById('role-radar-text');
+        if (roleRadar) {
+          roleRadar.textContent = `● Ambulance moved outside alert zone (${data.meters}m away)`;
+          roleRadar.style.color = 'var(--info)';
+        }
         const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
         if (currentRole === 'public' && isCitizenScreenOpen) {
           document.getElementById('public-alert').style.display = 'none';
@@ -1042,10 +1097,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
       type: 'REGISTER_CLIENT',
-      role: currentRole || 'none',
+      role: currentRole || 'public',
       userId: currentUser?.id,
       lat: myRealLocation.lat,
-      lng: myRealLocation.lng
+      lng: myRealLocation.lng,
+      accuracy: myGpsAccuracy
     }));
   }
 
@@ -1073,8 +1129,9 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       navigator.geolocation.getCurrentPosition((pos) => {
         myRealLocation.lat = pos.coords.latitude;
         myRealLocation.lng = pos.coords.longitude;
+        myGpsAccuracy = Math.round(pos.coords.accuracy || 30);
         startTrip();
-      }, (e) => showToast('Please enable Location permission in browser!'), { enableHighAccuracy: true, maximumAge: 0 });
+      }, (e) => showToast('Please enable Location permission in browser!'), { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 });
       return;
     }
 
@@ -1094,7 +1151,8 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       destination: savedDriverProfile.hospitalName,
       lat: myRealLocation.lat,
       lng: myRealLocation.lng,
-      radius: selectedRadius
+      radius: selectedRadius,
+      accuracy: myGpsAccuracy || 40
     };
 
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1193,6 +1251,10 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     connectWebSocket();
     requestNotificationPermission();
 
+    // By default, every user/device is an active Public Citizen listener!
+    currentRole = 'public';
+    startHardwareGPSTracking();
+
     // Check for saved user session (Persistent Auto-login)
     const savedUser = localStorage.getItem('amboalert_user');
     if (savedUser) {
@@ -1206,19 +1268,18 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     const savedRole = localStorage.getItem('amboalert_role');
 
     if (currentUser) {
-      startHardwareGPSTracking();
       if (savedRole === 'ambulance') {
         currentRole = 'ambulance';
         updateDriverDashboardUI();
         registerClientRole();
         setTimeout(() => goTo('screen-ambulance'), 1200);
       } else {
-        // Default to public listening mode so casual users always receive alerts
         currentRole = 'public';
         registerClientRole();
         setTimeout(() => goTo('screen-role'), 1200);
       }
     } else {
+      registerClientRole();
       setTimeout(() => goTo('screen-login'), 1200);
     }
   });
