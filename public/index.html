@@ -8,6 +8,11 @@
 <meta name="theme-color" content="#FF4757">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<!-- Leaflet CSS & JS for 1km Real-Time Map -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
@@ -121,6 +126,33 @@
     from { box-shadow: 0 0 15px rgba(255,71,87,0.4); transform: scale(0.99); }
     to { box-shadow: 0 0 45px rgba(255,71,87,0.95); transform: scale(1.01); }
   }
+
+  /* Live Map Styling */
+  .live-map-box {
+    width: 100%;
+    height: 220px;
+    border-radius: 16px;
+    margin: 12px 0;
+    border: 1.5px solid var(--border);
+    display: none;
+    overflow: hidden;
+    z-index: 10;
+  }
+  .amb-marker-icon {
+    font-size: 28px;
+    text-align: center;
+    line-height: 1;
+    filter: drop-shadow(0 0 8px #FF4757);
+    animation: bounce 0.6s infinite alternate;
+  }
+  .citizen-marker-icon {
+    width: 16px;
+    height: 16px;
+    background: #35D07F;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 10px #35D07F;
+  }
 </style>
 </head>
 <body>
@@ -135,21 +167,21 @@
     <p style="color:var(--text-dim); font-size:13px;">AmboAlert — Emergency Proximity System</p>
   </div>
 
-  <!-- LOGIN -->
+  <!-- LOGIN (Clean - No default credentials) -->
   <div class="screen" id="screen-login">
     <div class="topbar"><span></span><span class="wordmark">AMBOALERT</span><span></span></div>
     <h2 style="margin-top:10px;">Welcome Back</h2>
-    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Sign in to continue.</p>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:24px;">Sign in with your registered account.</p>
 
     <div class="field">
       <label>Email Address</label>
-      <input type="email" id="login-email" placeholder="you@example.com" value="driver@geoalert.com">
+      <input type="email" id="login-email" placeholder="you@example.com" value="">
     </div>
     
     <div class="field">
       <label>Password</label>
       <div class="password-wrap">
-        <input type="password" id="login-password" placeholder="••••••••" value="password123">
+        <input type="password" id="login-password" placeholder="••••••••" value="">
         <button type="button" class="eye-btn" onclick="togglePasswordVisibility('login-password', this)">👁</button>
       </div>
     </div>
@@ -157,10 +189,7 @@
     <button class="btn btn-primary" onclick="handleLogin()" style="margin-top:6px;">SIGN IN</button>
 
     <div style="text-align:center; margin-top:22px; font-size:13.5px; color:var(--text-dim);">
-New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Create Account (Sign Up)</button>    </div>
-
-    <div style="margin-top:24px; padding:12px; background:var(--surface); border-radius:12px; font-size:11.5px; color:var(--text-dim); text-align:center;">
-      Quick Logins: <b>driver@geoalert.com</b> or <b>public@geoalert.com</b> (pass: <b>password123</b>)
+      New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Create Account (Sign Up)</button>
     </div>
   </div>
 
@@ -171,7 +200,8 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       <span class="wordmark">CREATE ACCOUNT</span>
       <span></span>
     </div>
-<h2 style="margin:6px 0 4px;">Join AmboAlert</h2>    <p style="color:var(--text-dim); font-size:13px; margin-bottom:20px;">Sign up to receive emergency alerts.</p>
+    <h2 style="margin:6px 0 4px;">Join AmboAlert</h2>
+    <p style="color:var(--text-dim); font-size:13px; margin-bottom:20px;">Sign up to receive emergency alerts.</p>
 
     <div class="card" style="padding:16px;">
       <div class="field"><label>Full Name</label><input type="text" id="reg-name" placeholder="John Doe"></div>
@@ -226,7 +256,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         <span class="gps-badge" id="role-gps-badge" style="font-size:11px;">🛰 GPS Searching...</span>
       </div>
       <div id="role-gps-text" style="font-size:11.5px; color:var(--text-dim);">📍 Location: Acquiring satellite lock...</div>
-      <div id="role-radar-text" style="font-size:11.5px; color:var(--info); font-weight:700; margin-top:3px;">● Ready & Listening for nearby sirens</div>
+      <div id="role-radar-text" style="font-size:11.5px; color:var(--info); font-weight:700; margin-top:3px;">● Ready & Listening for nearby sirens (1km radius)</div>
     </div>
 
     <div class="role-card" onclick="handleAmbulanceRoleClick()">
@@ -241,12 +271,12 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       <div style="font-size:32px;">📍</div>
       <div>
         <b>Public User / Civilian</b>
-        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Open radar monitor to receive siren alerts</div>
+        <div style="font-size:12px; color:var(--text-dim); margin-top:2px;">Open radar monitor to view live map & alerts</div>
       </div>
     </div>
   </div>
 
-  <!-- DRIVER VERIFICATION APPLICATION (For Users applying to be Drivers) -->
+  <!-- DRIVER VERIFICATION APPLICATION -->
   <div class="screen" id="screen-driver-verify">
     <div class="topbar">
       <button class="icon-btn" onclick="goTo('screen-role')" title="Back to Roles">←</button>
@@ -283,7 +313,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     </div>
 
     <div style="background:rgba(76,141,255,.12); border:1px solid var(--info); border-radius:12px; padding:12px; margin-bottom:14px; font-size:11.5px; color:var(--text-dim);">
-      🔒 <b>Security Policy:</b> To prevent unauthorized sirens and false alarms, our team verifies all credentials. Access to the Ambulance Dashboard is granted upon admin approval.
+      🔒 <b>Security Policy:</b> To prevent unauthorized sirens, our team verifies all credentials. Access to the Ambulance Dashboard is granted upon admin approval.
     </div>
 
     <button type="button" id="btn-driver-submit" class="btn btn-primary" onclick="submitDriverVerification()" style="margin-top:14px; margin-bottom:20px;">🚀 SUBMIT FOR ADMIN VERIFICATION</button>
@@ -401,7 +431,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
           <svg viewBox="0 0 64 64"><path d="M32 4 L54 12 V30 C54 44 44 54 32 60 C20 54 10 44 10 30 V12 Z" fill="#35D07F"/><path d="M20 30 L28 38 L45 20" fill="none" stroke="#0B1220" stroke-width="4.5" stroke-linecap="round"/></svg>
         </div>
         <h3 id="idle-title" style="margin:6px 0;">Corridor Clear</h3>
-        <p id="idle-sub" style="color:var(--text-dim); font-size:13px;">Radar active. Siren triggers instantly when an ambulance enters your zone.</p>
+        <p id="idle-sub" style="color:var(--text-dim); font-size:13px;">Radar active (1km radius). Live map and siren trigger when an ambulance approaches.</p>
         
         <div style="margin-top:10px;"><span class="gps-badge" id="citizen-gps-badge">🛰 Acquiring GPS...</span></div>
 
@@ -409,8 +439,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         <div class="radar-box" id="radar-box">
           <div style="font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase;">Live Distance to Ambulance</div>
           <div class="radar-dist" id="radar-distance-text">Waiting for emergency start...</div>
-          <div style="font-size:11px; color:var(--info); margin-top:2px;" id="radar-hint">Threshold: 20m</div>
+          <div style="font-size:11px; color:var(--info); margin-top:2px;" id="radar-hint">Predefined 1km Corridor Active</div>
         </div>
+
+        <!-- Real-Time Leaflet GPS Map Container -->
+        <div id="public-live-map" class="live-map-box"></div>
 
         <p style="font-size:11px; color:var(--text-dim); margin-top:8px;" id="citizen-coords-text">Reading satellites...</p>
       </div>
@@ -438,20 +471,24 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
   </div>
 
   <!-- GLOBAL EMERGENCY POP-UP MODAL (Pops up on ANY screen when an ambulance is near) -->
-  <div id="emergency-popup-modal" style="display:none; position:fixed; inset:0; background:rgba(11,18,32,0.85); backdrop-filter:blur(6px); z-index:9999; align-items:center; justify-content:center; padding:20px;">
-    <div style="background:#121B2E; border:3px solid #FF4757; border-radius:22px; max-width:380px; width:100%; padding:24px 20px; text-align:center; animation:modalPulse 0.8s infinite alternate; box-sizing:border-box;">
-      <div style="font-size:52px; animation:bounce 0.5s infinite alternate; margin-bottom:4px;">🚨</div>
-      <h2 style="color:#FF4757; margin:6px 0 4px; font-size:22px; font-family:'Space Grotesk',sans-serif; letter-spacing:0.5px;">AMBULANCE NEARBY!</h2>
-      <div style="background:#FF4757; color:#fff; font-weight:800; padding:8px 20px; border-radius:999px; display:inline-block; margin:8px 0 14px; font-size:16px; letter-spacing:0.5px; box-shadow:0 4px 15px rgba(255,71,87,0.5);" id="popup-distance-badge">
+  <div id="emergency-popup-modal" style="display:none; position:fixed; inset:0; background:rgba(11,18,32,0.85); backdrop-filter:blur(6px); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#121B2E; border:3px solid #FF4757; border-radius:22px; max-width:380px; width:100%; padding:20px 18px; text-align:center; animation:modalPulse 0.8s infinite alternate; box-sizing:border-box; max-height:90vh; overflow-y:auto;">
+      <div style="font-size:44px; animation:bounce 0.5s infinite alternate; margin-bottom:2px;">🚨</div>
+      <h2 style="color:#FF4757; margin:4px 0; font-size:20px; font-family:'Space Grotesk',sans-serif; letter-spacing:0.5px;">AMBULANCE NEARBY!</h2>
+      <div style="background:#FF4757; color:#fff; font-weight:800; padding:6px 18px; border-radius:999px; display:inline-block; margin:6px 0 10px; font-size:15px; letter-spacing:0.5px; box-shadow:0 4px 15px rgba(255,71,87,0.5);" id="popup-distance-badge">
         15 METERS AWAY
       </div>
-      <p style="font-size:13.5px; color:#E7ECF3; margin:0 0 14px; line-height:1.5;">
+      <p style="font-size:12.5px; color:#E7ECF3; margin:0 0 10px; line-height:1.4;">
         Ambulance <b id="popup-amb-id" style="color:#FF4757;">AMB-107</b> is approaching en route to <b id="popup-hospital-id">Hospital</b>.
       </p>
-      <div style="background:rgba(255,71,87,0.15); border:1px solid #FF4757; border-radius:12px; padding:10px; font-size:12px; font-weight:700; color:#FFB020; margin-bottom:18px;">
+
+      <!-- Live Map inside Popup -->
+      <div id="popup-live-map" class="live-map-box" style="height: 180px;"></div>
+
+      <div style="background:rgba(255,71,87,0.15); border:1px solid #FF4757; border-radius:12px; padding:8px; font-size:11.5px; font-weight:700; color:#FFB020; margin-bottom:14px;">
         ⚠️ PULL OVER & CLEAR THE ROAD IMMEDIATELY!
       </div>
-      <button class="btn btn-safe" onclick="dismissEmergencyPopup()" style="width:100%; padding:14px; font-size:15px; font-weight:800; border-radius:14px;">
+      <button class="btn btn-safe" onclick="dismissEmergencyPopup()" style="width:100%; padding:13px; font-size:14.5px; font-weight:800; border-radius:14px;">
         ✅ I HAVE GIVEN WAY (DISMISS)
       </button>
     </div>
@@ -478,6 +515,17 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     ambulanceNumber: 'AMB-107',
     hospitalName: 'Govt. General Hospital'
   };
+
+  // Map references
+  let publicMap = null;
+  let publicCitizenMarker = null;
+  let publicAmbulanceMarker = null;
+  let publicCircle = null;
+
+  let popupMap = null;
+  let popupCitizenMarker = null;
+  let popupAmbulanceMarker = null;
+  let popupCircle = null;
 
   function togglePasswordVisibility(inputId, btn) {
     const input = document.getElementById(inputId);
@@ -562,7 +610,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     showToast(`Detection radius set to ${r >= 1000 ? (r/1000) + 'km' : r + 'm'}`);
   }
 
-  // Stores latest GPS accuracy so server can use it for smarter thresholds
+  // Live GPS tracking
   let myGpsAccuracy = 40;
 
   function startHardwareGPSTracking() {
@@ -591,7 +639,6 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         if (warnBanner) warnBanner.style.display = 'none';
       }
 
-      // Update all status badges across screens
       const dBadge = document.getElementById('driver-gps-badge');
       if (dBadge) dBadge.textContent = `🛰 GPS Locked (±${acc}m)`;
 
@@ -616,7 +663,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         if (latlng) latlng.textContent = `${myRealLocation.lat.toFixed(6)}, ${myRealLocation.lng.toFixed(6)}`;
       }
 
-      // Push location to server on EVERY GPS update
+      // Push location to server
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'LOCATION_UPDATE',
@@ -629,7 +676,6 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
     const handleGpsError = (err) => {
       console.warn('GPS High-accuracy timeout or error:', err);
-      // Fallback to standard network-assisted geolocation so position is never stuck at null
       navigator.geolocation.getCurrentPosition(updateCoords, (e) => {
         console.error('All GPS attempts failed:', e);
         const warnBanner = document.getElementById('perm-warning-banner');
@@ -640,14 +686,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       }, fallbackOptions);
     };
 
-    // Immediate fast fix
     navigator.geolocation.getCurrentPosition(updateCoords, handleGpsError, highAccOptions);
 
-    // Continuous watch for movement
     if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
     gpsWatchId = navigator.geolocation.watchPosition(updateCoords, handleGpsError, highAccOptions);
 
-    // Force-push location every 2s to guarantee continuous real-time geofence checks
     if (window._gpsForceInterval) clearInterval(window._gpsForceInterval);
     window._gpsForceInterval = setInterval(() => {
       if (myRealLocation.lat != null && ws && ws.readyState === WebSocket.OPEN) {
@@ -676,10 +719,8 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
-      // Permanently remember user login
       try { localStorage.setItem('amboalert_user', JSON.stringify(currentUser)); } catch(e){}
 
-      // Default to public listener so user casually receives alerts anywhere on dashboard
       currentRole = 'public';
       try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
 
@@ -712,7 +753,6 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (!res.ok) throw new Error(data.error);
 
       currentUser = data.user;
-      // Permanently remember user login
       try { localStorage.setItem('amboalert_user', JSON.stringify(currentUser)); } catch(e){}
 
       currentRole = 'public';
@@ -729,7 +769,8 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
   function logout(){
     stopAmbulanceSiren();
     hideEmergencyPopup();
-    currentRole = 'public'; // Remains a public citizen listener by default
+    hideLiveMaps();
+    currentRole = 'public';
     currentUser = null;
     try {
       localStorage.removeItem('amboalert_user');
@@ -743,14 +784,12 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
 
   function exitAmbulanceToRole(){
     if (isTripActive) endTrip();
-    // Return to public listener so they can casually receive alerts while picking roles
     currentRole = 'public';
     try { localStorage.setItem('amboalert_role', 'public'); } catch(e){}
     registerClientRole();
     goTo('screen-role');
   }
 
-  // Unregister public dashboard screen, but keep listening on role screen
   function exitPublicToRole(){
     stopAmbulanceSiren();
     hideEmergencyPopup();
@@ -791,7 +830,6 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       return;
     }
 
-    // Check verification status from server
     showToast('Checking driver authorization...');
     try {
       const res = await fetch(`/api/driver/verification-status/${currentUser?.id || 'guest'}`);
@@ -819,8 +857,6 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         document.getElementById('pending-hospital').textContent = d.hospital_name || d.hospitalName || '—';
         goTo('screen-driver-pending');
       } else {
-        // NOT_APPLIED or REJECTED
-        // Pre-fill name and phone from account
         const nInput = document.getElementById('v-name');
         const pInput = document.getElementById('v-phone');
         if (nInput && currentUser?.name) nInput.value = currentUser.name;
@@ -845,34 +881,9 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     const ambulanceNumber = (document.getElementById('v-amb-num')?.value || '').trim();
     const hospitalName = (document.getElementById('v-hospital')?.value || '').trim();
 
-    if (!name) {
+    if (!name || !license || !aadhar || !ambulanceNumber || !hospitalName) {
       if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
-      showToast('⚠️ Please enter your Full Name.');
-      document.getElementById('v-name')?.focus();
-      return;
-    }
-    if (!license) {
-      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
-      showToast('⚠️ Please enter your Driving License #');
-      document.getElementById('v-license')?.focus();
-      return;
-    }
-    if (!aadhar) {
-      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
-      showToast('⚠️ Please enter your Aadhar Card Number');
-      document.getElementById('v-aadhar')?.focus();
-      return;
-    }
-    if (!ambulanceNumber) {
-      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
-      showToast('⚠️ Please enter Ambulance / Vehicle ID');
-      document.getElementById('v-amb-num')?.focus();
-      return;
-    }
-    if (!hospitalName) {
-      if (btn) btn.textContent = '🚀 SUBMIT FOR ADMIN VERIFICATION';
-      showToast('⚠️ Please enter Affiliated Hospital');
-      document.getElementById('v-hospital')?.focus();
+      showToast('⚠️ Please fill all required fields');
       return;
     }
 
@@ -972,6 +983,86 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
     }
   }
 
+  // Live Map Renderer (1km Predefined Radius)
+  function renderLiveMap(containerId, citizenLat, citizenLng, ambLat, ambLng, meters) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.style.display = 'block';
+
+    const isPopup = containerId === 'popup-live-map';
+    let targetMap = isPopup ? popupMap : publicMap;
+
+    const ambIcon = L.divIcon({
+      html: '<div class="amb-marker-icon">🚑</div>',
+      className: 'custom-amb',
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
+    });
+
+    const citizenIcon = L.divIcon({
+      html: '<div class="citizen-marker-icon"></div>',
+      className: 'custom-citizen',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+
+    if (!targetMap) {
+      targetMap = L.map(containerId, { zoomControl: false }).setView([citizenLat, citizenLng], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OSM'
+      }).addTo(targetMap);
+
+      // 1km Predefined Perimeter Circle around Citizen
+      const circle = L.circle([citizenLat, citizenLng], {
+        radius: 1000,
+        color: '#FF4757',
+        fillColor: '#FF4757',
+        fillOpacity: 0.08,
+        weight: 1.5,
+        dashArray: '4, 4'
+      }).addTo(targetMap);
+
+      const cMarker = L.marker([citizenLat, citizenLng], { icon: citizenIcon }).addTo(targetMap).bindPopup('You (Citizen)');
+      const aMarker = L.marker([ambLat, ambLng], { icon: ambIcon }).addTo(targetMap).bindPopup(`Ambulance (${meters}m away)`);
+
+      if (isPopup) {
+        popupMap = targetMap;
+        popupCircle = circle;
+        popupCitizenMarker = cMarker;
+        popupAmbulanceMarker = aMarker;
+      } else {
+        publicMap = targetMap;
+        publicCircle = circle;
+        publicCitizenMarker = cMarker;
+        publicAmbulanceMarker = aMarker;
+      }
+    } else {
+      const cMarker = isPopup ? popupCitizenMarker : publicCitizenMarker;
+      const aMarker = isPopup ? popupAmbulanceMarker : publicAmbulanceMarker;
+      const circle = isPopup ? popupCircle : publicCircle;
+
+      if (cMarker) cMarker.setLatLng([citizenLat, citizenLng]);
+      if (circle) circle.setLatLng([citizenLat, citizenLng]);
+      if (aMarker) {
+        aMarker.setLatLng([ambLat, ambLng]);
+        aMarker.setPopupContent(`Ambulance (${meters}m away)`);
+      }
+    }
+
+    setTimeout(() => {
+      targetMap.invalidateSize();
+      targetMap.fitBounds(L.latLngBounds([[citizenLat, citizenLng], [ambLat, ambLng]]), { padding: [25, 25] });
+    }, 100);
+  }
+
+  function hideLiveMaps() {
+    const pEl = document.getElementById('public-live-map');
+    const popEl = document.getElementById('popup-live-map');
+    if (pEl) pEl.style.display = 'none';
+    if (popEl) popEl.style.display = 'none';
+  }
+
   // WebSocket Live Radar
   function connectWebSocket(){
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -989,10 +1080,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (data.type === 'AMBULANCE_TRIP_STOPPED') {
         stopAmbulanceSiren();
         hideEmergencyPopup();
+        hideLiveMaps();
         isAcknowledgedForTrip = false;
         const roleRadar = document.getElementById('role-radar-text');
         if (roleRadar) {
-          roleRadar.textContent = '● Ready & Listening for nearby sirens';
+          roleRadar.textContent = '● Ready & Listening for nearby sirens (1km radius)';
           roleRadar.style.color = 'var(--info)';
         }
         if (currentRole === 'public') {
@@ -1010,7 +1102,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
         }
       }
 
-      // CITIZEN RADAR FEED: Update when citizen or role screen is open
+      // CITIZEN RADAR FEED: Update when ambulance is within 1km
       if (data.type === 'LIVE_RADAR_UPDATE') {
         const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
         if (currentRole !== 'ambulance') {
@@ -1025,6 +1117,11 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
             if (rText) rText.textContent = `${data.meters} Meters Away`;
             const effectiveThr = data.effectiveThreshold || data.threshold;
             if (rHint) rHint.textContent = `Alert triggers at ≤ ${data.threshold}m (effective: ${Math.round(effectiveThr)}m with GPS correction)`;
+
+            // Display Live Map if within 1km (1000m)
+            if (data.meters <= 1000 && data.driverLat != null && myRealLocation.lat != null) {
+              renderLiveMap('public-live-map', myRealLocation.lat, myRealLocation.lng, data.driverLat, data.driverLng, data.meters);
+            }
           }
         }
       }
@@ -1037,18 +1134,18 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       }
 
       // ALERT TRIGGER: Alert EVERY user who is NOT an ambulance driver!
-      // Triggers casually whether the user is picking roles or on citizen screen
       if (data.type === 'GEOFENCE_ALERT_TRIGGER') {
         if (currentRole !== 'ambulance' && !isAcknowledgedForTrip) {
           startAmbulanceSiren();
 
-          // 1. Show Pop-up Alert Notification Modal on top of ANY screen
           showEmergencyPopup(data.meters, data.ambulanceId, data.destination);
-
-          // 2. Fire Device / Browser System Notification
           triggerSystemNotification(data.meters, data.ambulanceId, data.destination);
 
-          // 3. Update Citizen Monitor Screen if open
+          // Render live map in popup
+          if (data.driverLat != null && myRealLocation.lat != null) {
+            renderLiveMap('popup-live-map', myRealLocation.lat, myRealLocation.lng, data.driverLat, data.driverLng, data.meters);
+          }
+
           const isCitizenScreenOpen = document.getElementById('screen-public').classList.contains('active');
           if (isCitizenScreenOpen) {
             document.getElementById('public-idle').style.display = 'none';
@@ -1063,6 +1160,7 @@ New to AmboAlert? <button class="link-btn" onclick="goTo('screen-register')">Cre
       if (data.type === 'AMBULANCE_OUT_OF_RANGE') {
         stopAmbulanceSiren();
         hideEmergencyPopup();
+        hideLiveMaps();
         isAcknowledgedForTrip = false;
         const roleRadar = document.getElementById('role-radar-text');
         if (roleRadar) {

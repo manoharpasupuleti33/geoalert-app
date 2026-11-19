@@ -50,6 +50,7 @@ if (process.env.DATABASE_URL) {
 async function initDb() {
   if (!pool) return;
   try {
+    // 1. Users Table (No default pre-seeded test accounts)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id VARCHAR(100) PRIMARY KEY,
@@ -62,6 +63,7 @@ async function initDb() {
       );
     `);
 
+    // 2. Driver Profiles Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS driver_profiles (
         user_id VARCHAR(100) PRIMARY KEY,
@@ -74,6 +76,7 @@ async function initDb() {
       );
     `);
 
+    // 3. Driver Verification Requests Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS driver_verifications (
         user_id VARCHAR(100) PRIMARY KEY,
@@ -81,7 +84,7 @@ async function initDb() {
         name VARCHAR(255),
         phone VARCHAR(50),
         license VARCHAR(100),
-        aadhar VARCHAR(100),
+        aadhar VARCHAR(50),
         ambulance_number VARCHAR(100),
         hospital_name VARCHAR(255),
         status VARCHAR(50) DEFAULT 'PENDING',
@@ -90,117 +93,104 @@ async function initDb() {
       );
     `);
 
-    // Pre-seed default test users if not present
-    await pool.query(`
-      INSERT INTO users (id, name, email, phone, password, role)
-      VALUES 
-        ('1', 'Ravi Kumar', 'driver@geoalert.com', '9876543210', 'password123', 'public'),
-        ('2', 'Anita Sharma', 'public@geoalert.com', '9876543211', 'password123', 'public')
-      ON CONFLICT (email) DO NOTHING;
-    `);
-    console.log('✅ Database tables initialized & test users ready');
+    console.log('✅ PostgreSQL Tables verified/created successfully');
   } catch (err) {
     console.error('⚠️ Error initializing database tables:', err.message);
   }
 }
 
-// In-Memory Database (Fallback)
-const users = [
-  { id: '1', name: 'Ravi Kumar', email: 'driver@geoalert.com', phone: '9876543210', password: 'password123', role: 'public' },
-  { id: '2', name: 'Anita Sharma', email: 'public@geoalert.com', phone: '9876543211', password: 'password123', role: 'public' }
-];
+// In-Memory Fallback storage
+const users = [];
+const driverProfiles = new Map();
+const driverVerifications = new Map();
 
-let driverProfiles = new Map();
-let driverVerifications = new Map(); // In-memory fallback
-
-let activeTrip = null; // { ambulanceId, destination, lat, lng, radius, status }
-const clients = new Map(); // ws -> { role, userId, lat, lng, accuracy, notified, isAlive }
-
-function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return null;
-  const R = 6371000; // Earth's radius in meters
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-app.get('/health', (req, res) => res.send('OK'));
-
-// REST Auth
-app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ error: 'Missing email or password.' });
-
-  try {
-    if (pool) {
-      const result = await pool.query(
-        'SELECT * FROM users WHERE LOWER(email) = LOWER($1) AND password = $2',
-        [email.trim(), password]
-      );
-      if (result.rows.length === 0) {
-        return res.status(401).json({ error: 'Invalid email or password.' });
-      }
-      return res.json({ user: result.rows[0] });
-    }
-  } catch (err) {
-    console.error('DB Login error:', err.message);
-  }
-
-  // Fallback to in-memory
-  const user = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
-  if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
-  res.json({ user });
-});
-
+// REST APIs
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, phone, password } = req.body;
-  if (!name || !email || !password) return res.status(400).json({ error: 'Missing required fields.' });
+  if (!name || !email || !password) {
+    return res.status(400).json({ error: 'Name, email, and password are required' });
+  }
 
-  const cleanEmail = email.trim().toLowerCase();
+  const cleanEmail = email.toLowerCase().trim();
+  const userId = 'usr_' + Date.now();
 
   try {
     if (pool) {
       const existing = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [cleanEmail]);
       if (existing.rows.length > 0) {
-        return res.status(409).json({ error: 'Email already registered.' });
+        return res.status(400).json({ error: 'An account with this email already exists.' });
       }
 
-      const id = Date.now().toString();
-      const insert = await pool.query(
-        'INSERT INTO users (id, name, email, phone, password, role) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-        [id, name.trim(), cleanEmail, phone ? phone.trim() : '', password, 'public']
+      await pool.query(
+        'INSERT INTO users (id, name, email, phone, password, role) VALUES ($1, $2, $3, $4, $5, $6)',
+        [userId, name.trim(), cleanEmail, phone ? phone.trim() : '', password, 'public']
       );
-      return res.status(201).json({ user: insert.rows[0] });
+
+      return res.json({
+        success: true,
+        user: { id: userId, name: name.trim(), email: cleanEmail, phone: phone || '', role: 'public' }
+      });
     }
   } catch (err) {
     console.error('DB Register error:', err.message);
   }
 
-  // Fallback to in-memory
-  if (users.find(u => u.email.toLowerCase() === cleanEmail)) {
-    return res.status(409).json({ error: 'Email already registered.' });
-  }
+  // Memory fallback
+  const existingMem = users.find(u => u.email.toLowerCase() === cleanEmail);
+  if (existingMem) return res.status(400).json({ error: 'An account with this email already exists.' });
 
-  const newUser = { id: Date.now().toString(), name: name.trim(), email: cleanEmail, phone: phone || '', password, role: 'public' };
+  const newUser = { id: userId, name: name.trim(), email: cleanEmail, phone: phone || '', password, role: 'public' };
   users.push(newUser);
-  res.status(201).json({ user: newUser });
+  res.json({ success: true, user: { id: newUser.id, name: newUser.name, email: newUser.email, phone: newUser.phone, role: newUser.role } });
 });
 
-// Driver Profile
-app.post('/api/driver/profile', async (req, res) => {
-  const { userId, name, phone, license, ambulanceNumber, hospitalName } = req.body;
-  const profileKey = userId || 'default';
-  const profile = { userId: profileKey, name, phone, license, ambulanceNumber, hospitalName };
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
 
   try {
     if (pool) {
+      const result = await pool.query('SELECT * FROM users WHERE LOWER(email) = $1', [cleanEmail]);
+      if (result.rows.length > 0) {
+        const dbUser = result.rows[0];
+        if (dbUser.password === password) {
+          return res.json({
+            success: true,
+            user: { id: dbUser.id, name: dbUser.name, email: dbUser.email, phone: dbUser.phone, role: dbUser.role || 'public' }
+          });
+        }
+      }
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+  } catch (err) {
+    console.error('DB Login error:', err.message);
+  }
+
+  const user = users.find(u => u.email.toLowerCase() === cleanEmail && u.password === password);
+  if (!user) return res.status(401).json({ error: 'Invalid email or password' });
+  res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role } });
+});
+
+// Driver Profile API
+app.post('/api/driver/profile', async (req, res) => {
+  const { userId, name, phone, license, ambulanceNumber, hospitalName } = req.body;
+  const profileKey = userId || 'default';
+
+  const profile = {
+    userId: profileKey,
+    name: name || '',
+    phone: phone || '',
+    license: license || '',
+    ambulanceNumber: ambulanceNumber || 'AMB-107',
+    hospitalName: hospitalName || 'Govt. General Hospital'
+  };
+
+  try {
+    if (pool && userId) {
       await pool.query(`
         INSERT INTO driver_profiles (user_id, name, phone, license, ambulance_number, hospital_name, updated_at)
         VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
@@ -211,10 +201,10 @@ app.post('/api/driver/profile', async (req, res) => {
           ambulance_number = EXCLUDED.ambulance_number,
           hospital_name = EXCLUDED.hospital_name,
           updated_at = CURRENT_TIMESTAMP;
-      `, [profileKey, name, phone, license, ambulanceNumber, hospitalName]);
+      `, [userId, profile.name, profile.phone, profile.license, profile.ambulanceNumber, profile.hospitalName]);
     }
   } catch (err) {
-    console.error('DB Profile error:', err.message);
+    console.error('DB Save Profile error:', err.message);
   }
 
   driverProfiles.set(profileKey, profile);
@@ -289,7 +279,7 @@ app.get('/api/driver/verification-status/:userId', async (req, res) => {
 
 // Admin API: Approve or Reject driver
 app.post('/api/admin/verify-driver', async (req, res) => {
-  const { userId, status } = req.body; // status: 'APPROVED' or 'REJECTED'
+  const { userId, status } = req.body;
   if (!userId || !['APPROVED', 'REJECTED'].includes(status)) {
     return res.status(400).json({ error: 'Invalid parameters.' });
   }
@@ -298,11 +288,10 @@ app.post('/api/admin/verify-driver', async (req, res) => {
     if (pool) {
       await pool.query('UPDATE driver_verifications SET status = $1, reviewed_at = CURRENT_TIMESTAMP WHERE user_id = $2', [status, userId]);
       if (status === 'APPROVED') {
-        // Also ensure user role is marked as ambulance and profile is updated
         await pool.query("UPDATE users SET role = 'ambulance' WHERE id = $1", [userId]);
-        const verif = await pool.query('SELECT * FROM driver_verifications WHERE user_id = $1', [userId]);
-        if (verif.rows.length > 0) {
-          const v = verif.rows[0];
+        const vResult = await pool.query('SELECT * FROM driver_verifications WHERE user_id = $1', [userId]);
+        if (vResult.rows.length > 0) {
+          const v = vResult.rows[0];
           await pool.query(`
             INSERT INTO driver_profiles (user_id, name, phone, license, ambulance_number, hospital_name, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
@@ -318,177 +307,132 @@ app.post('/api/admin/verify-driver', async (req, res) => {
       }
     }
   } catch (err) {
-    console.error('DB Admin Verify error:', err.message);
+    console.error('DB Admin verify error:', err.message);
   }
 
   const appObj = driverVerifications.get(userId);
   if (appObj) {
     appObj.status = status;
-    driverVerifications.set(userId, appObj);
+    appObj.reviewedAt = new Date().toISOString();
   }
+
   res.json({ success: true, status });
 });
 
-// Admin Dashboard: View database records directly in browser
+// Admin Dashboard UI
 app.get('/admin', async (req, res) => {
-  let userList = [];
-  let driverList = [];
-  let verifList = [];
-  let dbStatus = 'In-Memory (Fallback)';
+  let dbUsers = [];
+  let dbVerifications = [];
 
   try {
     if (pool) {
-      dbStatus = 'PostgreSQL Connected ✅';
       const uRes = await pool.query('SELECT id, name, email, phone, role, created_at FROM users ORDER BY created_at DESC');
-      userList = uRes.rows;
-      const dRes = await pool.query('SELECT * FROM driver_profiles ORDER BY updated_at DESC');
-      driverList = dRes.rows;
+      dbUsers = uRes.rows;
       const vRes = await pool.query('SELECT * FROM driver_verifications ORDER BY applied_at DESC');
-      verifList = vRes.rows;
+      dbVerifications = vRes.rows;
     } else {
-      userList = users.map(u => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, created_at: 'In-Memory' }));
-      driverProfiles.forEach((v) => driverList.push(v));
-      driverVerifications.forEach((v) => verifList.push(v));
+      dbUsers = users;
+      dbVerifications = Array.from(driverVerifications.values());
     }
   } catch (err) {
-    dbStatus = 'Error reading DB: ' + err.message;
+    console.error('Admin query error:', err.message);
   }
 
   const html = `
     <!DOCTYPE html>
-    <html lang="en">
+    <html>
     <head>
-      <meta charset="UTF-8">
-      <title>AmboAlert — Admin & Verification Dashboard</title>
+      <title>AmboAlert — Admin Dashboard</title>
+      <meta name="viewport" content="width=device-width, initial-scale=1">
       <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B1220; color: #E7ECF3; padding: 24px; }
-        h1, h2 { color: #fff; }
-        .badge { background: #17233A; border: 1px solid #35D07F; color: #35D07F; padding: 6px 14px; border-radius: 20px; font-weight: bold; display: inline-block; }
-        table { width: 100%; border-collapse: collapse; margin-top: 12px; margin-bottom: 30px; background: #121B2E; border-radius: 12px; overflow: hidden; }
-        th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #2A3752; }
-        th { background: #17233A; color: #93A1BE; font-size: 13px; text-transform: uppercase; }
-        tr:hover { background: #1c2b47; }
-        .btn-approve { background: #35D07F; color: #0B1220; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 800; cursor: pointer; }
-        .btn-reject { background: #FF4757; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 800; cursor: pointer; margin-left: 6px; }
-        .status-badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
-        .status-pending { background: rgba(255,176,32,.2); color: #FFB020; border: 1px solid #FFB020; }
-        .status-approved { background: rgba(53,208,127,.2); color: #35D07F; border: 1px solid #35D07F; }
-        .status-rejected { background: rgba(255,71,87,.2); color: #FF4757; border: 1px solid #FF4757; }
-        .refresh-btn { background: #FF4757; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; text-decoration: none; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B1220; color: #E7ECF3; padding: 24px; margin: 0; }
+        h1, h2 { color: #FF4757; }
+        .card { background: #121B2E; border: 1px solid #2A3752; border-radius: 12px; padding: 18px; margin-bottom: 24px; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+        th, td { padding: 10px 12px; border-bottom: 1px solid #2A3752; text-align: left; }
+        th { color: #93A1BE; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
+        .badge { padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: bold; }
+        .badge-pending { background: rgba(255,176,32,0.2); color: #FFB020; border: 1px solid #FFB020; }
+        .badge-approved { background: rgba(53,208,127,0.2); color: #35D07F; border: 1px solid #35D07F; }
+        .badge-rejected { background: rgba(255,71,87,0.2); color: #FF4757; border: 1px solid #FF4757; }
+        .btn { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; font-size: 12px; margin-right: 6px; }
+        .btn-approve { background: #35D07F; color: #0B1220; }
+        .btn-reject { background: #FF4757; color: #fff; }
       </style>
     </head>
     <body>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-        <div>
-          <h1 style="margin: 0 0 8px 0;">🚑 AmboAlert Admin Dashboard</h1>
-          <div class="badge">Status: ${dbStatus}</div>
-        </div>
-        <a href="/admin" class="refresh-btn">🔄 Refresh Data</a>
-      </div>
+      <h1>🚑 AmboAlert Admin Dashboard</h1>
+      <p style="color:#93A1BE;">Review and approve ambulance driver applications.</p>
 
-      <h2>🪪 Driver Verification Requests (${verifList.length})</h2>
-      <p style="color: #93A1BE; font-size: 13px; margin-top: -6px;">Review submitted Driving License and Aadhar details. Approve or Reject access to the Ambulance Driver Dashboard.</p>
-      <table>
-        <thead>
-          <tr>
-            <th>Driver Name</th>
-            <th>Email / Phone</th>
-            <th>Driving License</th>
-            <th>Aadhar ID</th>
-            <th>Vehicle #</th>
-            <th>Hospital</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${verifList.length === 0 ? '<tr><td colspan="8" style="text-align:center; color:#93A1BE;">No verification requests submitted yet.</td></tr>' : 
-            verifList.map(v => {
-              const uId = v.user_id || v.userId;
-              const status = (v.status || 'PENDING').toUpperCase();
-              let badgeCls = status === 'APPROVED' ? 'status-approved' : (status === 'REJECTED' ? 'status-rejected' : 'status-pending');
-              return `
+      <h2>🪪 Driver Verification Requests (${dbVerifications.length})</h2>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Applicant</th>
+              <th>Phone</th>
+              <th>License #</th>
+              <th>Aadhar #</th>
+              <th>Vehicle #</th>
+              <th>Hospital</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${dbVerifications.length === 0 ? '<tr><td colspan="8" style="text-align:center; color:#93A1BE;">No verification requests yet.</td></tr>' : ''}
+            ${dbVerifications.map(v => `
               <tr>
-                <td><b>${v.name || '—'}</b></td>
-                <td>${v.user_email || v.userEmail || '—'}<br><small style="color:#93A1BE;">${v.phone || '—'}</small></td>
+                <td><b>${v.name || '—'}</b><br><small style="color:#93A1BE;">${v.user_email || v.userEmail || ''}</small></td>
+                <td>${v.phone || '—'}</td>
                 <td><code>${v.license || '—'}</code></td>
                 <td><code>${v.aadhar || '—'}</code></td>
                 <td><b>${v.ambulance_number || v.ambulanceNumber || '—'}</b></td>
                 <td>${v.hospital_name || v.hospitalName || '—'}</td>
-                <td><span class="status-badge ${badgeCls}">${status}</span></td>
                 <td>
-                  ${status === 'PENDING' ? `
-                    <button class="btn-approve" onclick="verifyDriver('${uId}', 'APPROVED')">✅ Approve</button>
-                    <button class="btn-reject" onclick="verifyDriver('${uId}', 'REJECTED')">❌ Reject</button>
-                  ` : `
-                    <button style="background:none; border:1px solid #2A3752; color:#93A1BE; padding:5px 10px; border-radius:6px; cursor:pointer;" onclick="verifyDriver('${uId}', '${status === 'APPROVED' ? 'REJECTED' : 'APPROVED'}')">
-                      Switch to ${status === 'APPROVED' ? 'Reject' : 'Approve'}
-                    </button>
-                  `}
+                  <span class="badge ${v.status === 'APPROVED' ? 'badge-approved' : v.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending'}">
+                    ${v.status || 'PENDING'}
+                  </span>
+                </td>
+                <td>
+                  ${v.status !== 'APPROVED' ? `<button class="btn btn-approve" onclick="verify('${v.user_id || v.userId}', 'APPROVED')">✅ Approve</button>` : ''}
+                  ${v.status !== 'REJECTED' ? `<button class="btn btn-reject" onclick="verify('${v.user_id || v.userId}', 'REJECTED')">❌ Reject</button>` : ''}
                 </td>
               </tr>
-              `;
-            }).join('')}
-        </tbody>
-      </table>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
 
-      <h2>Registered Users (${userList.length})</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Phone</th>
-            <th>Role</th>
-            <th>Registered At</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${userList.length === 0 ? '<tr><td colspan="6" style="text-align:center; color:#93A1BE;">No users found</td></tr>' : 
-            userList.map(u => `
+      <h2>👥 Registered Users (${dbUsers.length})</h2>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Role</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${dbUsers.map(u => `
               <tr>
-                <td>${u.id}</td>
+                <td><code>${u.id}</code></td>
                 <td><b>${u.name}</b></td>
                 <td>${u.email}</td>
                 <td>${u.phone || '—'}</td>
-                <td><span style="color:${u.role === 'ambulance' ? '#FF4757' : '#35D07F'}; font-weight:bold;">${u.role}</span></td>
-                <td>${u.created_at}</td>
+                <td><span class="badge ${u.role === 'ambulance' ? 'badge-approved' : 'badge-pending'}">${u.role}</span></td>
               </tr>
             `).join('')}
-        </tbody>
-      </table>
-
-      <h2>Active Driver Profiles (${driverList.length})</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>User ID</th>
-            <th>Driver Name</th>
-            <th>Phone</th>
-            <th>License</th>
-            <th>Ambulance #</th>
-            <th>Hospital</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${driverList.length === 0 ? '<tr><td colspan="6" style="text-align:center; color:#93A1BE;">No driver profiles found</td></tr>' : 
-            driverList.map(d => `
-              <tr>
-                <td>${d.user_id}</td>
-                <td><b>${d.name || '—'}</b></td>
-                <td>${d.phone || '—'}</td>
-                <td>${d.license || '—'}</td>
-                <td><b>${d.ambulance_number || '—'}</b></td>
-                <td>${d.hospital_name || '—'}</td>
-              </tr>
-            `).join('')}
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
 
       <script>
-        async function verifyDriver(userId, status) {
-          if (!confirm('Are you sure you want to ' + status + ' this driver?')) return;
+        async function verify(userId, status) {
+          if (!confirm('Mark driver application as ' + status + '?')) return;
           try {
             const res = await fetch('/api/admin/verify-driver', {
               method: 'POST',
@@ -511,6 +455,10 @@ app.get('/admin', async (req, res) => {
   `;
   res.send(html);
 });
+
+// Active Trip State
+let activeTrip = null;
+const clients = new Map();
 
 // Trip Controls
 app.post('/api/emergency/start', (req, res) => {
@@ -551,17 +499,22 @@ function broadcast(msgObj) {
   });
 }
 
-// Precision & Accuracy-Aware Geofence Engine
-// Real-world mobile GPS sensors have an error radius (typically ±15m to ±50m).
-// When two phones are side by side in a room or street, their reported coordinates
-// can measure 40-80m apart due to satellite jitter.
-// We use a spatial confidence interval + dynamic accuracy buffer so nearby devices
-// trigger alerts reliably while preventing false positives from distant ambulances.
+function getDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+// Precision & Accuracy-Aware Geofence Engine with Live Coordinate Streaming
 function checkGeofence() {
   if (!activeTrip || activeTrip.lat == null || activeTrip.lng == null) return;
 
   const baseThresholdMeters = activeTrip.radius || 20;
-  // Driver's GPS accuracy (default 40m if unknown)
   const driverAccuracy = activeTrip.driverAccuracy != null ? activeTrip.driverAccuracy : 40;
 
   let nearestCitizenDistance = 999999;
@@ -578,12 +531,11 @@ function checkGeofence() {
 
       const citizenAccuracy = clientInfo.accuracy != null ? clientInfo.accuracy : 40;
       
-      // Clean accuracies (clamp to reject extreme cell-tower jumps while honoring real hardware GPS)
       const cleanDriverAcc = Math.min(Math.max(5, driverAccuracy), 80);
       const cleanCitizenAcc = Math.min(Math.max(5, citizenAccuracy), 80);
       const totalUncertainty = cleanDriverAcc + cleanCitizenAcc;
 
-      // Minimum probable physical distance between the two phones (spatial confidence interval):
+      // Minimum probable physical distance between the two phones (spatial confidence interval)
       const minProbableDistance = Math.max(0, roundedMeters - (totalUncertainty * 0.75));
 
       // Dynamic effective threshold: base threshold + uncertainty buffer
@@ -598,6 +550,7 @@ function checkGeofence() {
         citizenFound = true;
       }
 
+      // Live Radar Update - Now sends driverLat and driverLng for map rendering!
       if (clientWs.readyState === WebSocket.OPEN) {
         try {
           clientWs.send(JSON.stringify({
@@ -608,7 +561,9 @@ function checkGeofence() {
             minProbableDistance: Math.round(minProbableDistance),
             isInside,
             ambulanceId: activeTrip.ambulanceId,
-            destination: activeTrip.destination
+            destination: activeTrip.destination,
+            driverLat: activeTrip.lat,
+            driverLng: activeTrip.lng
           }));
         } catch (e) {}
       }
@@ -624,7 +579,9 @@ function checkGeofence() {
                 destination: activeTrip.destination,
                 meters: roundedMeters,
                 threshold: baseThresholdMeters,
-                effectiveThreshold: Math.round(effectiveThreshold)
+                effectiveThreshold: Math.round(effectiveThreshold),
+                driverLat: activeTrip.lat,
+                driverLng: activeTrip.lng
               }));
             } catch (e) {}
           }
@@ -717,14 +674,12 @@ wss.on('connection', (ws) => {
         if (client && data.lat != null && data.lng != null) {
           client.lat = Number(data.lat);
           client.lng = Number(data.lng);
-          // Store device GPS accuracy (meters). Default 40 if not provided.
           if (data.accuracy != null) client.accuracy = Number(data.accuracy);
         }
 
         if (client && client.role === 'ambulance' && activeTrip) {
           activeTrip.lat = Number(data.lat);
           activeTrip.lng = Number(data.lng);
-          // Track driver's GPS accuracy on the trip too
           if (data.accuracy != null) activeTrip.driverAccuracy = Number(data.accuracy);
         }
         checkGeofence();
